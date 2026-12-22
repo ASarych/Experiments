@@ -6,9 +6,19 @@ Empirical LLM inference, quantization, weight-delta transfer, and architectural 
 
 | Experiment | Summary | Hardware | Status |
 | --- | --- | --- | --- |
+| [Looped Ternary-Bonsai-2.5 (`v3.1`) + `DFlash2-b16` + `HTRC v5`](looped-bonsai-dflash2-htrc/README.md) | Zero-shot `240 MB` recurrent-depth adapter (`T=2 + LoopCD`, 80 layers) on `Ternary-Bonsai-2.5-27B` accelerated with `DFlash2-b16` + multi-query `HTRC v5` (`max_q=16`). Solves **5/5** Sabi-only `Quality16` tasks + `order8` (`29K` tok) at `71–129 tok/s` (`2.5×–5.5×` faster than `Sabi + LoopRes`). | RTX 5070 Ti 16 GiB (SM120) | Complete & deployed |
+| [Recurrent Depth Adapter (Retrospective)](recurrent-depth-adapter/README.md) | Archived Oct–Nov 2026 effort to train a compact recurrent-depth adapter on frozen quantized GGUF models (`+44.53 pp` on closed `Qwen3.5-2B Q4_K` transition-table test). Discontinued due to single-GPU training limits; hypothesis independently validated by `Inkling-2-Mini`, `Sabi + LoopRes`, and `Looped-Qwen3.8-27B`. | RTX 5070 Ti 16 GiB (SM120) | Archived (validated externally) |
 | [Sabi-Noema-1.5 → Ternary-Bonsai-2.5-27B](sabi-to-bonsai-delta/README.md) | Transferring a fine-tune weight delta (`INT3` CUDA kernel) and `LoopRes` routing onto a ternary `PTQ1_0` 27B model — what failed, what worked, and why the 16 GiB vs 24+ GiB conclusion flips. | RTX 5070 Ti 16 GiB (SM120) | Complete (16 GiB); 24+ GiB open |
 
-## Headline Result: Sabi-Noema-1.5 → Ternary-Bonsai-2.5-27B
+## Headline Result 1: Looped Bonsai 2.5 (`v3.1`) + `DFlash2-b16` + `HTRC v5`
+
+On the 7 `Quality16` tasks failed by stock `Bonsai 2.5` (`0/5` Sabi-only + `order8`, `digits7`), running **`Looped Bonsai v3.1 (T=2 + LoopCD) + DFlash2-b16 + HTRC v5`** uncapped (`32K` ctx, `temp=0`, `seed=42`) on an RTX 5070 Ti 16 GiB:
+
+- **5 / 5 Sabi-only tasks solved** (`interval` `33.5 s`, `sessions` `48.6 s`, `assignment` `24.6 s`, `ledger` `145.9 s`, `debug` `75.1 s @ 128.8 tok/s` — **2.5×–5.5× faster** than `Sabi + LoopRes`).
+- **Plus `order8` (`386`) solved** (`29,041` tokens at `70.8 tok/s` under `HTRC v5`, `410.5 s`) — a task that even `Sabi + LoopRes` failed under the 8,192-token cap.
+- **`~15 / 16` equivalent** in **`6.48 GB`** model weights (`~13.8 GiB` peak VRAM with `32K` ctx). Full breakdown: [`looped-bonsai-dflash2-htrc/README.md`](looped-bonsai-dflash2-htrc/README.md).
+
+## Headline Result 2: Sabi-Noema-1.5 → Ternary-Bonsai-2.5-27B
 
 16-task thinking suite (`temp=0`, `seed=42`, 16K context, up to 8,192 tokens/response, single run per task) on an RTX 5070 Ti 16 GiB:
 
