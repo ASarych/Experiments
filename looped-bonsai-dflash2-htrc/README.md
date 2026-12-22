@@ -94,3 +94,9 @@ Source patches, CUDA kernel, and runtime proxies are included in [`runtime/`](ru
 | [`runtime/Llama-Fast.ps1`](runtime/Llama-Fast.ps1) | Unified launcher (`working`, `deepthink`, `looped`, etc.) | **MITNC-1.0** |
 
 See [`../THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md) for full upstream license texts.
+
+---
+
+## 5. Open Tasks
+
+- **[Fix `qwen35_looped` Context Checkpoints (`ws40`) for Prompt-Prefix Caching (`seq_rm`)](TASKS.md)** — High priority. Restoring `n_ctx_checkpoints > 0` safely will allow removing the `--no-cache-prompt` workaround in `looped` mode and avoid full re-prefill of `~11.8K`-token agentic prompts on every turn.
