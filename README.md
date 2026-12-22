@@ -38,4 +38,6 @@ See the full write-up, failed branches, SVD/quantization audits, and 3-way GGUF 
 
 ## License
 
-This repository is licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`). See [`LICENSE`](LICENSE) for the full text.
+Original content in this repository is licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`). See [`LICENSE`](LICENSE) for the full text.
+
+Third-party and derivative runtime files (such as patches against `llama.cpp` / `prismml-looped-llama.cpp` and `Bonsai-Handover.py` adapted from `Tudor-projs/bonsai-2.5-speed`) **retain their original upstream MIT licenses** and are not relicensed under MITNC-1.0. See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for the complete file-to-license map and upstream license texts.

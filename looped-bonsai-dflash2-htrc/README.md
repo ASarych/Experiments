@@ -77,3 +77,20 @@ We tested **`Looped Bonsai v3.1 (T=2 + LoopCD) + DFlash2-b16 + HTRC v5`** (`temp
 - Keep two modes side-by-side:
   - **Fast mode (`T=1 + DFlash2-b16 + HTRC v5`, `~171 tok/s`):** everyday coding and chat.
   - **Looped mode (`T=2 + LoopCD + DFlash2-b16 + HTRC v5`, `~80–129 tok/s`):** hard reasoning, debugging, SQL/algorithms, and long thinking traces.
+
+---
+
+## 4. Runtime Files & Licensing (`runtime/`)
+
+Source patches, CUDA kernel, and runtime proxies are included in [`runtime/`](runtime/) (no binaries or `.gguf` weights):
+
+| File | Purpose | License |
+| --- | --- | --- |
+| [`runtime/prismml-looped-c45a9a0-cuda-dflash2-htrc.patch`](runtime/prismml-looped-c45a9a0-cuda-dflash2-htrc.patch) | 7-file unified patch against `bhodgens/prismml-looped-llama.cpp@c45a9a0` (CUDA/MSVC fixes, DFlash2 conv tensors, MTP M-RoPE rollback, HTRC v5 hooks) | **MIT** *(upstream preserved)* |
+| [`runtime/Bonsai-Handover.py`](runtime/Bonsai-Handover.py) | Hardware-agnostic OpenAI compaction & thinking-handover proxy (adapted from `Tudor-projs/bonsai-2.5-speed/launch/bonsai.py`) | **MIT** *(upstream preserved)* |
+| [`runtime/fattn-htrc.cuh`](runtime/fattn-htrc.cuh) | Multi-query `HTRC v5 (max_q=16)` CUDA sparse-attention kernel | **MITNC-1.0** |
+| [`runtime/Bonsai-DeepThink-Handover.py`](runtime/Bonsai-DeepThink-Handover.py) | 4-branch parallel DeepThink + Handover + two-stage early-stop orchestrator | **MITNC-1.0** |
+| [`runtime/reexport_clean_looped_bonsai.py`](runtime/reexport_clean_looped_bonsai.py) | Clean 64-block + `blk.112` MTP GGUF merge wrapper | **MITNC-1.0** |
+| [`runtime/Llama-Fast.ps1`](runtime/Llama-Fast.ps1) | Unified launcher (`working`, `deepthink`, `looped`, etc.) | **MITNC-1.0** |
+
+See [`../THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md) for full upstream license texts.

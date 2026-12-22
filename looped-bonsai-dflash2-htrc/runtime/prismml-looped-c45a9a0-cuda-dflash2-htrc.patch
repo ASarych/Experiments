@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: MIT
+# Patch against bhodgens/prismml-looped-llama.cpp (branch looped-qwen35, commit c45a9a0)
+# Upstream: Copyright (c) 2023-2026 The ggml authors (MIT License)
+# Retains upstream MIT License (not subject to MITNC-1.0).
+
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index 45917c2..80c1c99 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -3773,6 +3773,19 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+             }
+         }
+ 
++        // Trim stale draft KV cells at or beyond the first position we are about to decode
++        // so M-RoPE seq_pos_max(seq_id) < seq_pos_min(seq_id) always holds for 1-head MTP.
++        if (!chain_heads) {
++            auto * mem_dft = llama_get_memory(ctx_dft);
++            for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
++                if (!drafting[seq_id]) {
++                    continue;
++                }
++                const llama_pos trim_pos = catchup_in_batch[seq_id] ? deferred[seq_id].pos[0] : dparams[seq_id].pos0;
++                llama_memory_seq_rm(mem_dft, seq_id, trim_pos, -1);
++            }
++        }
++
+         int i = 0;
+ 
+         while (n_drafting > 0) {
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index dd58d67..0cdbc59 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -7,8 +7,20 @@
+ #include "fattn-mma-f16.cuh"
+ #include "fattn-tile.cuh"
+ #include "fattn-vec.cuh"
++#include "fattn-htrc.cuh"
+ #include "fattn.cuh"
+ 
++#include <atomic>
++
++std::atomic<bool> & ggml_cuda_htrc_dirty_flag() {
++    static std::atomic<bool> flag{false};
++    return flag;
++}
++
++bool ggml_cuda_htrc_consume_dirty() {
++    return ggml_cuda_htrc_dirty_flag().exchange(false, std::memory_order_acq_rel);
++}
++
+ template <int ncols1>
+ __launch_bounds__(FATTN_KQ_STRIDE/2, 1)
+ static __global__ void flash_attn_mask_to_KV_max(
+@@ -1309,6 +1321,16 @@ static void ggml_cuda_flash_attn_ext_pad72(ggml_backend_cuda_context & ctx, ggml
+ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     ggml_cuda_set_device(ctx.device);
+     const int device = ggml_cuda_get_device();
++    ggml_tensor * K = dst->src[1];
++    ggml_tensor * V = dst->src[2];
++    if (K && V && K->buffer && V->buffer) {
++        const auto device_type = ggml_backend_cuda_buffer_type(ctx.device);
++        const bool ordinary = ggml_backend_buffer_get_type(K->buffer) == device_type &&
++                              ggml_backend_buffer_get_type(V->buffer) == device_type;
++        if (ordinary && ggml_htrc::manager(ctx.device).try_run(ctx, dst)) {
++            return;
++        }
++    }
+     if (ggml_cuda_fattn_pad72_applies(device, ggml_cuda_info().devices[device].cc, dst)) {
+         ggml_cuda_flash_attn_ext_pad72(ctx, dst);
+         return;
+diff --git a/ggml/src/ggml-cuda/fattn.cuh b/ggml/src/ggml-cuda/fattn.cuh
+index 11130f3..97e3200 100644
+--- a/ggml/src/ggml-cuda/fattn.cuh
++++ b/ggml/src/ggml-cuda/fattn.cuh
+@@ -5,3 +5,5 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
+ bool ggml_cuda_flash_attn_ext_supported(int device, const ggml_tensor * dst);
+ 
+ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst);
++
++bool ggml_cuda_htrc_consume_dirty();
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 197b924..776411c 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -6417,7 +6417,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+         const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
+         const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
+         if (graph_compatible) {
+-            const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph);
++            const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph) || ggml_cuda_htrc_consume_dirty();
+ 
+             if (!graph->warmup_complete) {
+                 // Warmup: need at least 2 calls with no property change on the 2nd call
+diff --git a/ggml/src/ggml-cuda/mmvq-ptq1_0.cuh b/ggml/src/ggml-cuda/mmvq-ptq1_0.cuh
+index f3015b2..5af9088 100644
+--- a/ggml/src/ggml-cuda/mmvq-ptq1_0.cuh
++++ b/ggml/src/ggml-cuda/mmvq-ptq1_0.cuh
+@@ -379,7 +379,7 @@ static __global__ void mul_mat_vec_ptq1_0_pt(
+         float * dst_,
+         const int ncols_x, const int nrows_x, const int stride_row_x, const int stride_col_y, const int stride_col_dst,
+         const int rows_per_cta, const uint3 bpr_fd, const uint3 rpc_fd, const bool invariant,
+-        const char * pf_ptr, const int pf_lines_per_cta, const int pf_ctas) {
++        const char * pf_ptr, const int pf_lines_per_cta, const int pf_ctas, const bool hoist_on) {
+     // GGML_CUDA_RESTRICT stays off the formal parameters: cudafe's host stub drops __restrict
+     // from the explicit specialization and MSVC/GCC then reject it (C2912 / "does not match
+     // any template declaration") when compiling sm_90/sm_120. Same pattern as mul_mat_vec_q.
+@@ -417,7 +417,7 @@ static __global__ void mul_mat_vec_ptq1_0_pt(
+     const int groups = rows_per_cta / ROWS;
+     const int tb     = min(PTQ1_0_PT_HOIST_TB, bpr);
+     const int nwin   = (bpr + tb - 1) / tb;
+-    const bool hoist = ptq1_0_pt_hoist_enabled() && tb > 0 && groups > 1;
++    const bool hoist = hoist_on && tb > 0 && groups > 1;
+     [[maybe_unused]] int4 * hs[PTQ1_0_PT_MAX_COLS];
+     if (hoist) {
+         size_t base = ((size_t) ncols*rows_per_cta*bprp*(has_gate ? 2 : 1) * sizeof(float) + sizeof(int4) - 1) & ~(sizeof(int4) - 1);
+@@ -690,7 +690,7 @@ static void mul_mat_vec_ptq1_0_pt_launch(
+ #define PTQ1_0_PT_LAUNCH(FUS, GATE)                                                                                      \
+     ggml_cuda_kernel_launch(mul_mat_vec_ptq1_0_pt<ncols, ROWS, FUS, GATE>, lp,                                           \
+         vx, vy, fusion, dst, ncols_x, nrows_x, stride_row_x, stride_col_y, stride_col_dst, rows_per_cta, bpr_fd, rpc_fd, \
+-        ggml_cuda_batch_invariant(), pf_ptr, pf_lines_per_cta, pf_ctas)
++        ggml_cuda_batch_invariant(), pf_ptr, pf_lines_per_cta, pf_ctas, ptq1_0_pt_hoist_enabled())
+ 
+     if (has_fusion) {
+         GGML_ASSERT(ncols == 1 && "fusion only supported for ncols_dst=1");
+diff --git a/src/llama-kvq-store.h b/src/llama-kvq-store.h
+index 0d702d1..63b0479 100644
+--- a/src/llama-kvq-store.h
++++ b/src/llama-kvq-store.h
+@@ -29,6 +29,21 @@
+ #include "llama-kvq-params.h"
+ #include "llama-kvq-pool.h"
+ 
++#ifdef _MSC_VER
++#include <intrin.h>
++static inline int kvq_h_popcount64(unsigned long long x) {
++    return (int) __popcnt64(x);
++}
++static inline int kvq_h_ctz64(unsigned long long x) {
++    unsigned long idx = 0;
++    _BitScanForward64(&idx, x);
++    return (int) idx;
++}
++#else
++static inline int kvq_h_popcount64(unsigned long long x) { return __builtin_popcountll(x); }
++static inline int kvq_h_ctz64(unsigned long long x) { return __builtin_ctzll(x); }
++#endif
++
+ #include "ggml-backend.h"
+ #include "ggml-cpp.h"
+ 
+@@ -767,7 +782,7 @@ public:
+         int64_t n_miss = 0;
+         for (int64_t w = 0; w < n_bmw; ++w) {
+             const uint64_t m = req[w] & ~res[w];
+-            n_miss += __builtin_popcountll((unsigned long long) m);
++            n_miss += kvq_h_popcount64((unsigned long long) m);
+         }
+         GGML_ASSERT(nf >= n_miss);
+         // the age a of the youngest free slot that is taken
+@@ -795,7 +810,7 @@ public:
+         std::vector<int32_t> miss;
+         for (int64_t w = 0; w < n_bmw; ++w) {
+             for (uint64_t m = req[w] & ~res[w]; m != 0; m &= m - 1) {
+-                miss.push_back((int32_t) (64*w + __builtin_ctzll((unsigned long long) m)));
++                miss.push_back((int32_t) (64*w + kvq_h_ctz64((unsigned long long) m)));
+             }
+         }
+         for (int64_t k = 0; k < np; ++k) {
+diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
+index 08a52ae..a45f2df 100644
+--- a/src/models/dflash.cpp
++++ b/src/models/dflash.cpp
+@@ -408,6 +408,16 @@ void llama_model_dflash::load_tensors_layers_base() {
+         layer.ffn_down = create_tensor(tn(LLM_TENSOR_FFN_DOWN, "weight", i), { n_ff, n_embd }, 0);
+         layer.ffn_up   = create_tensor(tn(LLM_TENSOR_FFN_UP,   "weight", i), { n_embd, n_ff }, 0);
+ 
++        if (variant == VARIANT_DFLASH2) {
++            const int64_t kernel = hparams.dflash_conv_kernel_size;
++            const int64_t groups = n_embd / hparams.dflash_conv_group_size;
++            const int64_t projected = 2 * kernel * groups;
++            layer.dflash_attn_conv_base = create_tensor(tn(LLM_TENSOR_DFLASH_ATTN_CONV_BASE, i), { n_embd, kernel, 2 }, 0);
++            layer.dflash_attn_conv_proj = create_tensor(tn(LLM_TENSOR_DFLASH_ATTN_CONV_PROJ, "weight", i), { n_embd, projected }, 0);
++            layer.dflash_ffn_conv_base  = create_tensor(tn(LLM_TENSOR_DFLASH_FFN_CONV_BASE, i), { n_embd, kernel, 2 }, 0);
++            layer.dflash_ffn_conv_proj  = create_tensor(tn(LLM_TENSOR_DFLASH_FFN_CONV_PROJ,  "weight", i), { n_embd, projected }, 0);
++        }
++
+         // optional: context K/V from this layer's own mix of the target features
+         layer.dflash_ctx_mix = create_tensor(tn(LLM_TENSOR_DFLASH_CTX_MIX, "weight", i), { (int64_t) target_layer_ids.size() }, TENSOR_NOT_REQUIRED);
+         if (layer.dflash_ctx_mix) {
+@@ -1886,6 +1896,16 @@ void llama_model_dflash::load_tensors_layers_mistral_large4() {
+         layer.ffn_gate = create_tensor(tn(LLM_TENSOR_FFN_GATE, "weight", i), { n_embd, n_ff }, 0);
+         layer.ffn_down = create_tensor(tn(LLM_TENSOR_FFN_DOWN, "weight", i), { n_ff, n_embd }, 0);
+         layer.ffn_up   = create_tensor(tn(LLM_TENSOR_FFN_UP,   "weight", i), { n_embd, n_ff }, 0);
++
++        if (variant == VARIANT_DFLASH2) {
++            const int64_t kernel = hparams.dflash_conv_kernel_size;
++            const int64_t groups = n_embd / hparams.dflash_conv_group_size;
++            const int64_t projected = 2 * kernel * groups;
++            layer.dflash_attn_conv_base = create_tensor(tn(LLM_TENSOR_DFLASH_ATTN_CONV_BASE, i), { n_embd, kernel, 2 }, 0);
++            layer.dflash_attn_conv_proj = create_tensor(tn(LLM_TENSOR_DFLASH_ATTN_CONV_PROJ, "weight", i), { n_embd, projected }, 0);
++            layer.dflash_ffn_conv_base  = create_tensor(tn(LLM_TENSOR_DFLASH_FFN_CONV_BASE, i), { n_embd, kernel, 2 }, 0);
++            layer.dflash_ffn_conv_proj  = create_tensor(tn(LLM_TENSOR_DFLASH_FFN_CONV_PROJ,  "weight", i), { n_embd, projected }, 0);
++        }
+     }
+ }
+ ggml_tensor * llama_model_dflash::build_inject_inp(llm_graph_context & g, const llama_model & model) {
