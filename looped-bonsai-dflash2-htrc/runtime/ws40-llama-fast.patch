@@ -1,0 +1,47 @@
+diff --git a/Llama-Fast.ps1 b/Llama-Fast.ps1
+--- a/Llama-Fast.ps1
++++ b/Llama-Fast.ps1
+@@ -16,6 +16,7 @@ param(
+     [ValidateRange(1,6)][int]$DeepThinkRounds = 2,
+     [ValidateRange(1,3)][int]$LoopPasses = 2,
+     [switch]$NoLoopThinking,
++    [switch]$LoopedPromptCache,
+     [switch]$NoDFlashOpt,
+     [switch]$NoHandover,
+     [switch]$OpenCodeLora,
+@@ -220,6 +221,10 @@ if ($elastic -and $effDrafter -in @('dflash2','dflash2-stock')) {
+     # DFlash2 5-layer draft model uses its own standard CUDA KV cache (exempted in llama-kv-cache.cpp).
+ }
+ 
++if ($LoopedPromptCache -and ($Mode -ne 'looped' -or $effDrafter -ne 'dflash2')) {
++    throw '-LoopedPromptCache requires -Mode looped with the DFlash2-b16 drafter.'
++}
++
+ $dflashOpt = !$NoDFlashOpt
+ $drafterArgs = @()
+ switch ($effDrafter) {
+@@ -359,9 +364,15 @@ if ($useChatTemplate) {
+     $serverArgs += @('--reasoning-budget', '0')
+ }
+ $serverArgs += $drafterArgs + $extraArgs
++if ($LoopedPromptCache) {
++    $serverArgs += @('--looped-prompt-cache', '--ctx-checkpoints', '4', '--checkpoint-every-nt', '512')
++}
+ 
+ Invoke-RuntimeEnvironment $envMap @('LLAMA_','GGML_','BONSAI_') {
+     if ($Check) {
++        if ($LoopedPromptCache -and !(& $exe --help 2>&1 | Select-String -SimpleMatch '--looped-prompt-cache' -Quiet)) {
++            throw 'The installed llama-server does not support --looped-prompt-cache.'
++        }
+         $prior = $ErrorActionPreference
+         try {
+             $ErrorActionPreference = 'Continue'
+@@ -431,7 +442,7 @@ Invoke-RuntimeEnvironment $envMap @('LLAMA_','GGML_','BONSAI_') {
+                             '--clip-to', [string]$clipTo,
+                             '--recap-at', [string]$recapAt
+                         )
+-                        if ($Mode -eq 'looped') {
++                        if ($Mode -eq 'looped' -and !$LoopedPromptCache) {
+                             $proxyArgs += '--no-cache-prompt'
+                         }
+                         Write-Host "Internal engine ready on :$effEnginePort (logs: $engineLog). Starting Handover proxy on :$Port..."

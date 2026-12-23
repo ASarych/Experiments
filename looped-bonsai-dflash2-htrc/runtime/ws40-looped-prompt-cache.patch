@@ -1,0 +1,230 @@
+diff --git a/common/common.h b/common/common.h
+--- a/common/common.h
++++ b/common/common.h
+@@ -719,6 +719,7 @@ struct common_params {
+     int32_t n_threads_http      = -1;    // number of threads to process HTTP requests (TODO: support threadpool)
+     int32_t n_cache_reuse       = 0;     // min chunk size to reuse from the cache via KV shifting
+     bool    cache_prompt        = true;  // whether to enable prompt caching
++    bool    looped_prompt_cache = false; // retain in-slot GDN checkpoints with DFlash2
+     bool    cache_idle_slots    = true;  // save and clear idle slots upon starting a new task
+     int32_t n_ctx_checkpoints   = 32;    // max number of context checkpoints per slot
+     int32_t kv_unified_per_slot = 0;     // max context per parallel slot; 0 = unset
+diff --git a/common/arg.cpp b/common/arg.cpp
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -1756,6 +1756,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             params.n_ctx_checkpoints = value;
+         }
+     ).set_env("LLAMA_ARG_CTX_CHECKPOINTS").set_examples({LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
++    add_opt(common_arg(
++        {"--looped-prompt-cache"},
++        "enable in-slot prompt checkpoints for qwen35_looped with DFlash2",
++        [](common_params & params) {
++            params.looped_prompt_cache = true;
++        }
++    ).set_examples({LLAMA_EXAMPLE_SERVER}));
+     add_opt(common_arg(
+         {"-cms", "--checkpoint-min-step"}, "N",
+         string_format("minimum spacing between context checkpoints in tokens (default: %d, 0 = no minimum)", params.checkpoint_min_step),
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1182,8 +1182,7 @@ private:
+     std::set<std::string> model_aliases; // additional names for the model
+     std::set<std::string> model_tags;    // informational tags
+ 
+-    // gh95b: qwen35_looped keeps the stock prompt batch splits (issue #95) while its
+-    // checkpoints stay disabled (ws40)
++    // gh95b: keep the stock prompt batch splits even when looped checkpoints are disabled.
+     bool arch_qwen35_looped = false;
+ 
+     bool sleeping = false;
+@@ -1575,24 +1574,18 @@ private:
+             SRV_WRN("%s", "speculative decoding not supported by this context\n");
+         }
+ 
+-        // WS40: qwen35_looped + draft-mtp - context checkpoints carry stale recurrent rollback
+-        // planes across requests: a walled generation's NaN snapshot planes travel in the
+-        // PARTIAL_ONLY checkpoint blob and re-seed the next request's position-0 state, producing
+-        // byte-identical degenerate outputs from token 0. Proven: with checkpoints disabled the
+-        // exact poison sequence is clean (ws40 expI/fixM) while every in-memory sanitize variant
+-        // stayed poisoned. Disable checkpoint-based memory preservation for the looped arch; prefix
+-        // reuse falls back to the normal prompt-cache path.
+-        // gh95b: the checkpoint batch splits (user-start + 4/n_ubatch-offset breaks) also shape
+-        // the prompt ubatches on stock; keep the same splits for the looped arch (checkpoint
+-        // creation stays off) so the T=1 prefill GEMM widths match stock. Issue #95.
++        // WS40: keep generic context checkpoints disabled for qwen35_looped. The opt-in
++        // DFlash2 path below retains prompt-boundary target state and draft SWA KV in the live slot.
+         {
+             char loop_key_buf[128] = {0};
+             if (llama_model_meta_val_str(model_tgt, "general.architecture", loop_key_buf, sizeof(loop_key_buf)) > 0
+                     && std::string(loop_key_buf) == "qwen35_looped") {
+-                if (params_base.n_ctx_checkpoints > 0) {
+-                    SRV_WRN("%s", "context checkpoints disabled for qwen35_looped (cross-request state contamination, ws40)\n");
++                if (!params_base.looped_prompt_cache) {
++                    if (params_base.n_ctx_checkpoints > 0) {
++                        SRV_WRN("%s", "context checkpoints disabled for qwen35_looped (cross-request state contamination, ws40)\n");
++                    }
++                    params_base.n_ctx_checkpoints = 0;
+                 }
+-                params_base.n_ctx_checkpoints = 0;
+                 arch_qwen35_looped = true;
+             }
+         }
+@@ -1660,6 +1653,26 @@ private:
+             model_dft = nullptr;
+         }
+ 
++        if (params_base.looped_prompt_cache) {
++            const auto types = spec ? common_speculative_get_types(spec.get()) : std::vector<common_speculative_type>{};
++            const bool dflash_only = types.size() == 1 &&
++                (types.front() == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH ||
++                 types.front() == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2);
++            if (!arch_qwen35_looped || !dflash_only || !ctx_dft || !model_dft ||
++                llama_model_dflash_variant(model_dft) != LLAMA_DFLASH_VARIANT_DFLASH2 ||
++                ctx_dft_seq_rm_type != COMMON_CONTEXT_SEQ_RM_TYPE_PART ||
++                llama_model_n_swa(model_tgt) != 0 ||
++                params_base.n_parallel != 1 || params_base.ctx_shift || mctx ||
++                params_base.flash_attn_type != LLAMA_FLASH_ATTN_TYPE_ENABLED ||
++                params_base.cache_ram_mib != 0 || !params_base.cache_disk_path.empty() ||
++                !params_base.slot_save_path.empty() || params_base.n_ctx_checkpoints <= 0) {
++                SRV_ERR("%s\n", "--looped-prompt-cache requires qwen35_looped, DFlash2, -fa on, -np 1, "
++                        "--no-context-shift, --cache-ram 0, in-slot only, and a positive --ctx-checkpoints");
++                return false;
++            }
++            params_base.n_ctx_checkpoints = std::min(params_base.n_ctx_checkpoints, 4);
++        }
++
+         if (!spec && params_base.speculative.has_synth()) {
+             SRV_ERR("%s", "synthetic acceptance requires an initialized speculative decoding context\n");
+             return false;
+@@ -2833,6 +2846,45 @@ private:
+         return every_nt > 0 ? std::min(params_base.checkpoint_min_step, every_nt - 1) : params_base.checkpoint_min_step;
+     }
+ 
++    int32_t reuse_looped_prompt(server_slot & slot, int32_t n_reusable) {
++        if (!params_base.looped_prompt_cache || n_reusable <= 0) {
++            slot.prompt.checkpoints.clear();
++            return 0;
++        }
++
++        const auto tgt_pos = llama_memory_seq_pos_max(llama_get_memory(ctx_tgt), slot.id);
++        const auto dft_pos = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id);
++        const auto next_pos = slot.prompt.tokens.pos_next(n_reusable);
++
++        // Recurrent rollback planes only cover the last ubatch. Across requests, use the live
++        // state at an exact append boundary or restore a checkpoint at a shared prefix.
++        int32_t n_keep = 0;
++        if (tgt_pos == next_pos - 1 && dft_pos == tgt_pos) {
++            n_keep = n_reusable;
++        } else {
++            for (auto it = slot.prompt.checkpoints.rbegin(); it != slot.prompt.checkpoints.rend(); ++it) {
++                const auto & ckpt = **it;
++                if (ckpt.n_tokens <= 0 || ckpt.n_tokens > n_reusable ||
++                    ckpt.pos_max > tgt_pos || ckpt.pos_max > dft_pos ||
++                    ckpt.pos_max + 1 != slot.prompt.tokens.pos_next(ckpt.n_tokens)) {
++                    continue;
++                }
++
++                // Restore the draft's sliding window before trimming the resident full-attention KV.
++                if (ckpt.load_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) &&
++                    ckpt.load_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY)) {
++                    n_keep = ckpt.n_tokens;
++                    SLT_DBG(slot, "restored looped prompt checkpoint at %d tokens\n", n_keep);
++                }
++                // A failed read may leave either context modified. Reprocess from an empty slot.
++                break;
++            }
++        }
++
++        slot.prompt.checkpoints.remove_if([&](const auto & ckpt) { return ckpt->n_tokens > n_keep; });
++        return n_keep;
++    }
++
+     // n_tokens_cur: the number of tokens added to the batch for the current slot
+     void create_checkpoint(server_slot & slot, const int64_t n_tokens_cur, llama_pos pos_min, llama_pos pos_max) {
+         const int id_task = slot.task->id;
+@@ -2903,8 +2955,10 @@ private:
+ 
+         cur.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+         cur.update_dft(ctx_dft, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+-        // stash the draft's speculative state with the checkpoint
+-        common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
++        if (!arch_qwen35_looped) {
++            // stash the draft's speculative state with the checkpoint
++            common_speculative_get_state(spec.get(), slot.id, cur.data_spec);
++        }
+ 
+         slot.prompt.checkpoints.push_back(std::move(ckpt));
+ 
+@@ -4265,7 +4319,7 @@ private:
+                                 const auto n_cache_reuse = slot.task->params.n_cache_reuse;
+ 
+                                 const bool can_cache_reuse =
+-                                    llama_memory_can_shift(llama_get_memory(ctx_tgt)) &&
++                                    !arch_qwen35_looped && llama_memory_can_shift(llama_get_memory(ctx_tgt)) &&
+                                     !slot.prompt.tokens.has_mtmd;
+ 
+                                 if (!can_cache_reuse && n_cache_reuse > 0) {
+@@ -4334,7 +4388,10 @@ private:
+                             // ref: https://github.com/ggml-org/llama.cpp/pull/24110
+                             const bool has_new_tokens = (n_past < slot.task->n_tokens());
+ 
+-                            if (n_past > 0 && n_past <= slot.prompt.n_tokens()) {
++                            if (arch_qwen35_looped) {
++                                const int32_t n_reusable = std::min(n_past, slot.task->n_tokens() - 1);
++                                n_past = reuse_looped_prompt(slot, n_reusable);
++                            } else if (n_past > 0 && n_past <= slot.prompt.n_tokens()) {
+                                 const auto pos_min = llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), slot.id);
+                                 if (pos_min == -1) {
+                                     SLT_ERR(slot, "n_past = %d, slot.prompt.tokens.size() = %d, seq_id = %d, pos_min = %d\n", n_past, (int) slot.prompt.tokens.size(), slot.id, pos_min);
+@@ -4534,9 +4591,7 @@ private:
+ 
+                     bool do_checkpoint = params_base.n_ctx_checkpoints > 0;
+ 
+-                    // gh95b: the looped arch keeps the checkpoint batch splits (the splits
+-                    // shape the prompt ubatches identically to stock) without creating any
+-                    // checkpoint - issue #95
++                    // gh95b: preserve the stock prompt batch splits even without checkpoints.
+                     const bool do_split = do_checkpoint || (arch_qwen35_looped && slot.task->type == SERVER_TASK_TYPE_COMPLETION);
+ 
+                     // make checkpoints only for completion tasks
+@@ -4550,7 +4605,10 @@ private:
+                     do_checkpoint = do_checkpoint && (
+                             ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL ||
+                             ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_RS ||
+-                            n_swa > 0) && !arch_qwen35_looped;
++                            n_swa > 0);
++                    do_checkpoint = do_checkpoint && (!arch_qwen35_looped || (
++                            params_base.looped_prompt_cache && slot.task->params.cache_prompt &&
++                            !slot.task->is_stateless()));
+ 
+                     // TODO: do the same for all models, then remove process_mtmd_chunk()
+                     if (use_mixed_batch() && !slot.can_split() && input_tokens.has_mtmd) {
+@@ -4712,13 +4770,7 @@ private:
+                         const bool every_nt_due = params_base.checkpoint_every_nt > 0 &&
+                             n_tokens_start >= (slot.prompt.checkpoints.empty() ? 0 : slot.prompt.checkpoints.back()->n_tokens) +
+                                               params_base.checkpoint_every_nt;
+-                        if (arch_qwen35_looped) {
+-                            // gh95b: stock splits at every checkpoint-eligible point; mirror
+-                            // that for the looped arch so the ubatch shapes match (issue #95)
+-                            if (!is_user_start && !near_prompt_end) {
+-                                do_checkpoint = false;
+-                            }
+-                        } else if (!is_user_start && !near_prompt_end && !every_nt_due) {
++                        if (!is_user_start && !near_prompt_end && !every_nt_due) {
+                             do_checkpoint = false;
+                         }
+                     }
+@@ -4731,6 +4783,11 @@ private:
+                     if (do_checkpoint && pos_min < 0) {
+                         do_checkpoint = false;
+                     }
++                    if (do_checkpoint && arch_qwen35_looped) {
++                        const auto dft_pos = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), slot.id);
++                        do_checkpoint = n_tokens_start > 0 && pos_max < slot.task->n_tokens() - 1 &&
++                            pos_max + 1 == slot.prompt.tokens.pos_next(n_tokens_start) && dft_pos == pos_max;
++                    }
+ 
+                     // do not checkpoint after mtmd chunks
+                     do_checkpoint = do_checkpoint && !has_mtmd;
