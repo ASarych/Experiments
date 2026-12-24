@@ -1,0 +1,13 @@
+{
+  "rows": 512,
+  "head_rows": 2048,
+  "widths": [
+    4,
+    12,
+    16
+  ],
+  "weighted_recall": 0.9086546179366438,
+  "min_recall": 0.8424657534246576,
+  "max_recall": 0.9606164383561644,
+  "exact_guard_accepts": 0
+}

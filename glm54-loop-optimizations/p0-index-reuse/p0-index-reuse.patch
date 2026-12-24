@@ -1,0 +1,461 @@
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -1,7 +1,11 @@
+ #include "llama-context.h"
+ 
+ #include "ggml.h"
++#ifdef GGML_USE_CUDA
++#include "ggml-cuda.h"
++extern "C" GGML_BACKEND_API void ggml_backend_cuda_htrc_loop_begin_eval(int device);
++#endif
+ #include "llama-arch.h"
+ #include "llama-batch.h"
+ #include "llama-ext.h"
+ #include "llama-graph.h"
+@@ -4170,8 +4174,17 @@
+ 
+     sync_pending = true;
+     copy_experts.reset();
+ 
++#ifdef GGML_USE_CUDA
++    // A llama inference graph is split into many backend subgraphs. Scope the
++    // transient IDs to this logical evaluation, not an individual CUDA split.
++    if (model.arch == LLM_ARCH_QWEN35_LOOPED) {
++        for (int dev=0; dev<ggml_backend_cuda_get_device_count(); ++dev) {
++            ggml_backend_cuda_htrc_loop_begin_eval(dev);
++        }
++    }
++#endif
+     auto status = ggml_backend_sched_graph_compute_async(sched.get(), gf);
+     if (status != GGML_STATUS_SUCCESS) {
+         LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
+     }
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -3936,8 +3936,24 @@
+                 cur->src[3] = kq_mask;
+             }
+         }
+ 
++        // P0: tag only first/second passes of matching physical core slots.
++        // No extra tensor/state dependencies; all Q/K/V and recurrence remain native.
++        if (model.arch == LLM_ARCH_QWEN35_LOOPED && ubatch.n_seqs == 1 &&
++                cparams.loop_passes >= 2 && cur->src[3] && !cur->src[8] && !cur->src[9]) {
++            const int first = (int) hparams.loop_core_start;
++            const int span  = (int) (hparams.loop_core_end - hparams.loop_core_start);
++            const int nphys = (int) hparams.loop_n_phys;
++            const int role = il >= first && il < first + span ? 1 :
++                             il >= nphys && il < nphys + span ? 2 : 0;
++            if (role) {
++                cur->op_params[13] = 0x48545250; // HTRP
++                cur->op_params[14] = role == 1 ? il : first + il - nphys;
++                cur->op_params[15] = role;
++            }
++        }
++
+         if (v_mla) {
+ #if 0
+             // v_mla can be applied as a matrix-vector multiplication with broadcasting across dimension 3 == n_tokens.
+             // However, the code is optimized for dimensions 0 and 1 being large, so this is inefficient.
+--- a/ggml/src/ggml-cuda/fattn-htrc.cuh
++++ b/ggml/src/ggml-cuda/fattn-htrc.cuh
+@@ -12,8 +12,12 @@
+ #include <cstring>
+ #include <mutex>
+ #include <type_traits>
+ #include <unordered_map>
++#include <fstream>
++#include <string>
++#include <chrono>
++#include <vector>
+ 
+ // Global dirty flag defined in fattn.cu and consumed in ggml-cuda.cu so one eager
+ // decode step rebuilds HTRC page bounds after prefill before CUDA graph capture.
+ std::atomic<bool> & ggml_cuda_htrc_dirty_flag();
+@@ -1448,8 +1452,77 @@
+         return true;
+     }
+ };
+ 
++// P0 list storage never aliases the KV nor the attention output. Each row/head
++// has its own ids and count. A byte-per-page membership map is unnecessary:
++// the exact-reference diagnostic is only for small top-k lists.
++__global__ void htrc_loop_recall_select(
++        const int32_t * prior, const int32_t * prior_n,
++        int32_t * current, int32_t * current_n, int stride, int n_heads,
++        int32_t * stats, bool adaptive, float min_recall) {
++    const int h=blockIdx.x;
++    if (h >= n_heads) return;
++    const int pn=prior_n[h], cn=current_n[h];
++    const int32_t * p=prior+size_t(h)*stride;
++    int32_t * c=current+size_t(h)*stride;
++    __shared__ int hits;
++    if (threadIdx.x==0) hits=0;
++    __syncthreads();
++    int local=0;
++    for (int i=threadIdx.x;i<cn;i+=blockDim.x) {
++        for (int j=0;j<pn;++j) {
++            if (c[i]==p[j]) { ++local; break; }
++        }
++    }
++    if(local) atomicAdd(&hits,local);
++    __syncthreads();
++    const bool accept=adaptive && pn==cn && cn>0 && float(hits)>=min_recall*cn;
++    if (stats && threadIdx.x==0) {
++        stats[h*3]=hits; stats[h*3+1]=cn; stats[h*3+2]=accept;
++    }
++    // A full-equivalence adaptive guard is deliberately conservative. Lower
++    // recall thresholds are not accepted here because mandatory pages must
++    // remain unchanged; the unguarded mode is the approximation under test.
++    if (accept) {
++        for(int i=threadIdx.x;i<pn;i+=blockDim.x) c[i]=p[i];
++    }
++}
++
++struct HtrcLoopPair {
++    int32_t * ids=nullptr, * counts=nullptr;
++    int cap_rows=0, cap_heads=0, cap_sel=0;
++    uint64_t epoch=0;
++    const void * mask=nullptr, * key=nullptr;
++    const ggml_tensor * mask_node=nullptr;
++    ggml_backend_buffer_t key_buffer=nullptr;
++    ggml_type kt=GGML_TYPE_F32, vt=GGML_TYPE_F32;
++    size_t krow=0,khead=0,vrow=0,vhead=0;
++    cudaStream_t stream=nullptr;
++    int n_q=0, n_kv=0, kv_len=0, D=0, gqa=0, max_sel=0;
++    size_t mask_stride=0;
++    bool journaled=false;
++    uint64_t cache_identity=0, cache_revision=0;
++    bool ensure(int q,int h,int s,bool capture) {
++        if(ids) return q<=cap_rows && h<=cap_heads && s<=cap_sel;
++        if(capture) return false;
++        if(cudaMalloc(&ids,size_t(q)*h*s*sizeof(int32_t))!=cudaSuccess) {
++            cudaGetLastError(); ids=nullptr; return false;
++        }
++        if(cudaMalloc(&counts,size_t(q)*h*sizeof(int32_t))!=cudaSuccess) {
++            cudaGetLastError(); cudaFree(ids); ids=nullptr; counts=nullptr; return false;
++        }
++        cap_rows=q; cap_heads=h; cap_sel=s; return true;
++    }
++    void release() {
++        if(ids) cudaFree(ids);
++        if(counts) cudaFree(counts);
++        ids=counts=nullptr; epoch=0;
++    }
++    int32_t * row_ids(int q) const { return ids+size_t(q)*cap_heads*cap_sel; }
++    int32_t * row_counts(int q) const { return counts+size_t(q)*cap_heads; }
++};
++
+ struct HtrcManager {
+     bool  enabled     = false;
+     std::once_flag init_once;
+     int   page_size   = 32;
+@@ -1464,8 +1537,44 @@
+     bool  banner_printed = false;
+ 
+     std::mutex mu;
+     std::unordered_map<const void *, LayerBoxCache> layers;
++    // Modes: baseline 0, unconditional index reuse 1, exact-reference adaptive 2,
++    // recall-only measurement 3, baseline eager diagnostic 4. Default is existing baseline.
++    int loop_mode = 0;
++    bool loop_trace = false;
++    uint64_t loop_epoch = 0;
++    std::string loop_mode_file;
++    std::chrono::steady_clock::time_point loop_last_poll{};
++    std::unordered_map<int,HtrcLoopPair> loop_pairs;
++    int32_t * loop_stats=nullptr;
++    int loop_stats_heads=0;
++    unsigned long long loop_saved=0, loop_used=0, loop_declined=0;
++    static int parse_loop_mode(const std::string & mode) {
++        return mode=="reuse" ? 1 : mode=="adaptive" ? 2 : mode=="recall" ? 3 : mode=="baseline-eager" ? 4 : 0;
++    }
++    void begin_graph() {
++        std::call_once(init_once,[&]{ init_env(); });
++        if (!enabled || (!loop_mode && loop_mode_file.empty())) return;
++        std::lock_guard<std::mutex> lock(mu);
++        ++loop_epoch;
++        if(!loop_mode_file.empty()) {
++            const auto now=std::chrono::steady_clock::now();
++            if(now-loop_last_poll >= std::chrono::milliseconds(100)) {
++                loop_last_poll=now;
++                std::ifstream f(loop_mode_file);
++                std::string s;
++                if(f>>s) {
++                    const int next=parse_loop_mode(s);
++                    if(next!=loop_mode) {
++                        loop_mode=next;
++                        ggml_cuda_htrc_dirty_flag().store(true,std::memory_order_release);
++                        std::fprintf(stderr,"[HTRC loop] mode=%d graph epoch=%llu\n",loop_mode,(unsigned long long)loop_epoch);
++                    }
++                }
++            }
++        }
++    }
+ 
+     // Shared scratch buffers
+     int32_t * d_last_valid_page = nullptr;
+     float *   d_scores          = nullptr; // 1-level leaf scores or macro scores
+@@ -1489,9 +1598,11 @@
+     void init_env() {
+         const char * e = std::getenv("LLAMA_HTRC");
+         enabled = e && (e[0] == '1' || e[0] == 'y' || e[0] == 'Y' || e[0] == 't' || e[0] == 'T');
+         if (!enabled) return;
+-
++        if (const char * m=std::getenv("LLAMA_HTRC_LOOP_MODE")) loop_mode=parse_loop_mode(m);
++        if (const char * f=std::getenv("LLAMA_HTRC_LOOP_MODE_FILE")) loop_mode_file=f;
++        loop_trace=std::getenv("LLAMA_HTRC_LOOP_TRACE")!=nullptr;
+         auto env_int = [](const char * name, int def, int lo, int hi) {
+             const char * s = std::getenv(name);
+             return (s && s[0]) ? std::max(lo, std::min(hi, std::atoi(s))) : def;
+         };
+@@ -1545,8 +1656,16 @@
+             }
+         }
+         if (layers.empty()) {
+             release_scratch();
++            for(auto & p:loop_pairs) p.second.release();
++            loop_pairs.clear();
++            if(loop_stats) cudaFree(loop_stats);
++            loop_stats=nullptr; loop_stats_heads=0;
++        } else {
++            // Invalidate all transient pairs on any backing KV release. Captured
++            // graph buffers are left alive; normal HTRC dirty flag recaptures.
++            ++loop_epoch;
+         }
+     }
+ 
+     bool ensure_scratch(int need_pages, int n_head, int n_kv, int D, int max_sel, int mk) {
+@@ -1602,9 +1721,10 @@
+             int n_pages,
+             int max_sel,
+             bool need_full_build,
+             bool journaled,
+-            int first_page) {
++            int first_page,
++            HtrcLoopPair * save_pair, HtrcLoopPair * use_pair) {
+         const int kv_len  = static_cast<int>(K->ne[1]);
+         const int n_q     = static_cast<int>(Q->ne[1]);
+         const int n_head  = static_cast<int>(Q->ne[2]);
+         const int n_kv    = static_cast<int>(K->ne[2]);
+@@ -1662,8 +1782,11 @@
+                 k_ggml_htrc_find_last_valid<<<1, 256, 0, st>>>(
+                     mask_q, kv_len, page_size, n_pages, d_last_valid_page, 0, 1);
+             }
+ 
++            int32_t * selected_out=save_pair ? save_pair->row_ids(q) : d_sel_pages;
++            int32_t * count_out=save_pair ? save_pair->row_counts(q) : d_n_sel;
++            if (!use_pair || loop_mode!=1) {
+             if (use_two_level) {
+                 k_ggml_htrc_score_macro<D, GQA><<<dim3(n_kv, 16), 256, 0, st>>>(
+                     Q_q, Q->nb[2],
+                     scale, n_kv, n_pages, n_macro,
+@@ -1686,9 +1809,9 @@
+                 k_ggml_htrc_topk_leaves_sparse<GQA><<<n_kv, 256, 0, st>>>(
+                     n_kv, n_pages, cand_cap, max_sel,
+                     sink_pages, mid_pages, recent_pages, halo_margin,
+                     d_last_valid_page, d_n_sel_macros,
+-                    d_cand_pages, d_cand_scores, d_sel_pages, d_n_sel);
++                    d_cand_pages, d_cand_scores, selected_out, count_out);
+             } else {
+                 k_ggml_htrc_score_pages_1lvl<D, GQA><<<dim3(n_kv, 32), 256, 0, st>>>(
+                     Q_q, Q->nb[2],
+                     scale, lambda_r, n_kv, n_pages,
+@@ -1697,19 +1820,45 @@
+ 
+                 k_ggml_htrc_topk_pages_1lvl<GQA><<<n_kv, 256, 0, st>>>(
+                     n_kv, n_pages, max_sel,
+                     sink_pages, mid_pages, recent_pages, halo_margin,
+-                    d_last_valid_page, lc.d_pvalid, d_scores, d_sel_pages, d_n_sel);
+-            }
+-
++                    d_last_valid_page, lc.d_pvalid, d_scores, selected_out, count_out);
++            }
++
++            } // independent selection
++            // Producer writes its dedicated list directly: no extra D2D copies.
++            const int32_t * selected=selected_out;
++            const int32_t * selected_n=count_out;
++            if(use_pair) {
++                if(loop_mode==1) {
++                    selected=use_pair->row_ids(q);
++                    selected_n=use_pair->row_counts(q);
++                } else {
++                    htrc_loop_recall_select<<<n_kv,256,0,st>>>(
++                        use_pair->row_ids(q),use_pair->row_counts(q),
++                        d_sel_pages,d_n_sel,max_sel,n_kv,loop_stats_heads>=n_kv ? loop_stats : nullptr,
++                        loop_mode==2,1.0f);
++                    if(loop_trace && loop_stats && loop_stats_heads>=n_kv) {
++                        cudaStreamCaptureStatus status;
++                        if(cudaStreamIsCapturing(st,&status)==cudaSuccess && status==cudaStreamCaptureStatusNone) {
++                            std::vector<int32_t> v(size_t(n_kv)*3);
++                            CUDA_CHECK(cudaMemcpyAsync(v.data(),loop_stats,v.size()*sizeof(int32_t),cudaMemcpyDeviceToHost,st));
++                            CUDA_CHECK(cudaStreamSynchronize(st));
++                            int hits=0,total=0,accepted=0;
++                            for(int h=0;h<n_kv;++h){ hits+=v[h*3];total+=v[h*3+1];accepted+=v[h*3+2]; }
++                            std::fprintf(stderr,"[HTRC loop recall] q=%d/%d heads=%d hits=%d total=%d accept=%d\n",q,n_q,n_kv,hits,total,accepted);
++                        }
++                    }
++                }
++            }
+             k_ggml_htrc_attn_splitk<D, GQA, TYPE_K, TYPE_V><<<dim3(n_kv, active_splits), dim3(32, 4), 0, st>>>(
+                 Q_q,
+                 static_cast<const char *>(K->data),
+                 static_cast<const char *>(V->data),
+                 mask_q,
+                 Q->nb[2], K->nb[1], K->nb[2], V->nb[1], V->nb[2],
+                 kv_len, n_kv, scale, logit_softcap, page_size, max_sel,
+-                d_sel_pages, d_n_sel, d_part_m, d_part_l, d_part_o, active_splits);
++                selected, selected_n, d_part_m, d_part_l, d_part_o, active_splits);
+ 
+             k_ggml_htrc_merge<D><<<n_head, D, 0, st>>>(
+                 d_part_m, d_part_l, d_part_o, sinks_f,
+                 dst_q, n_head, active_splits);
+@@ -1825,19 +1974,80 @@
+                 sink_pages * page_size, mid_pages * page_size, recent_pages * page_size,
+                 max_sel * page_size, macro_k, splits, halo_margin, lambda_r, max_q);
+         }
+ 
++        HtrcLoopPair * save_pair=nullptr, * use_pair=nullptr;
++        const int role=dst->op_params[13]==0x48545250 ? dst->op_params[15] : 0;
++        const int phys=dst->op_params[14];
++        // Mask must be one actual shared input, never an inferred matching
++        // position. This pins seq/query/head layout and exact/sink/recent bounds.
++        if(loop_mode>=1 && loop_mode<=3 && !capturing && loop_epoch && role && mask && mask->data &&
++                !dst->src[5] && !dst->src[6] && !dst->src[7] &&
++                !dst->src[8] && !dst->src[9] && mask->ne[2]==1 && mask->ne[3]==1 &&
++                n_q<=16 && phys>=0 && phys<256) {
++            if(role==1) {
++                auto & pair=loop_pairs[phys];
++                pair.epoch=0;
++                const int hk=static_cast<int>(K->ne[2]);
++                if(pair.ensure(max_q,hk,max_sel,capturing) &&
++                    pair.cap_heads==hk && pair.cap_sel==max_sel) {
++                    pair.epoch=loop_epoch; pair.mask=mask->data; pair.key=K->data;
++                    pair.mask_node=mask; pair.key_buffer=K->buffer; pair.kt=K->type; pair.vt=V->type;
++                    pair.krow=K->nb[1];pair.khead=K->nb[2];pair.vrow=V->nb[1];pair.vhead=V->nb[2];
++                    pair.stream=st; pair.n_q=n_q; pair.n_kv=hk; pair.kv_len=kv_len;
++                    pair.D=D; pair.gqa=gqa; pair.max_sel=max_sel; pair.mask_stride=mask->nb[1];
++                    pair.journaled=journaled; pair.cache_identity=identity; pair.cache_revision=revision;
++                    save_pair=&pair; ++loop_saved;
++                }
++            } else if(role==2) {
++                const auto it=loop_pairs.find(phys);
++                if(it!=loop_pairs.end()) {
++                    auto & pair=it->second;
++                    if(pair.epoch==loop_epoch && pair.mask_node==mask && pair.mask==mask->data && pair.key!=K->data &&
++                        pair.key_buffer==K->buffer &&
++                        pair.kt==K->type && pair.vt==V->type && pair.krow==K->nb[1] && pair.khead==K->nb[2] &&
++                        pair.vrow==V->nb[1] && pair.vhead==V->nb[2] &&
++                        pair.stream==st && pair.n_q==n_q && pair.n_kv==K->ne[2] &&
++                        pair.kv_len==kv_len && pair.D==D && pair.gqa==gqa &&
++                        pair.max_sel==max_sel && pair.mask_stride==mask->nb[1] &&
++                        pair.journaled==journaled &&
++                        (!journaled || (pair.cache_identity==identity && pair.cache_revision==revision))) {
++                        use_pair=&pair;
++                    }
++                    if(!use_pair && loop_trace && loop_declined<8) {
++                        std::fprintf(stderr,"[HTRC loop decline] phys=%d epoch=%llu/%llu mask=%d/%d buf=%d stream=%d q=%d/%d kv=%d/%d heads=%d/%lld stride=%zu/%zu journal=%d/%d\n",
++                           phys,(unsigned long long)pair.epoch,(unsigned long long)loop_epoch,
++                           pair.mask_node==mask,pair.mask==mask->data,pair.key_buffer==K->buffer,
++                           pair.stream==st,pair.n_q,n_q,pair.kv_len,kv_len,pair.n_kv,(long long)K->ne[2],
++                           pair.krow,K->nb[1],pair.journaled,journaled);
++                    }
++                    pair.epoch=0; // one consumer only, even when declined
++                }
++                if(use_pair) ++loop_used; else ++loop_declined;
++                if(loop_trace && (loop_used+loop_declined)%64==1) {
++                    std::fprintf(stderr,"[HTRC loop pair] saved=%llu used=%llu declined=%llu Q=%d phys=%d capture=%d\n",
++                        loop_saved,loop_used,loop_declined,n_q,phys,(int)capturing);
++                }
++                if(use_pair && loop_mode!=1 && loop_trace && !capturing && !loop_stats) {
++                    loop_stats_heads=static_cast<int>(K->ne[2]);
++                    if(cudaMalloc(&loop_stats,size_t(loop_stats_heads)*3*sizeof(int32_t))!=cudaSuccess) {
++                        cudaGetLastError();loop_stats=nullptr;loop_stats_heads=0;
++                    }
++                }
++            }
++        }
++
+         auto run_type = [&](auto d_tag, auto gqa_tag) -> bool {
+             constexpr int DD = decltype(d_tag)::value;
+             constexpr int GG = decltype(gqa_tag)::value;
+             if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, save_pair, use_pair);
+             } else if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, save_pair, use_pair);
+             } else if (K->type == GGML_TYPE_Q4_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, save_pair, use_pair);
+             } else {
+-                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, save_pair, use_pair);
+             }
+         };
+ 
+         if (D == 256) {
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -8,8 +8,9 @@
+ #include "fattn-tile.cuh"
+ #include "fattn-vec.cuh"
+ #include "fattn-htrc.cuh"
+ #include "fattn.cuh"
++#include "ggml-cuda.h"
+ 
+ #include <atomic>
+ 
+ std::atomic<bool> & ggml_cuda_htrc_dirty_flag() {
+@@ -22,8 +23,15 @@
+ }
+ 
+ void ggml_cuda_htrc_mark_dirty() {
+     ggml_cuda_htrc_dirty_flag().store(true, std::memory_order_release);
++}
++
++extern "C" GGML_BACKEND_API void ggml_backend_cuda_htrc_loop_begin_eval(int device) {
++    ggml_htrc::manager(device).begin_graph();
++}
++bool ggml_cuda_htrc_loop_disable_graphs(int device) {
++    return ggml_htrc::manager(device).loop_mode != 0;
+ }
+ 
+ void ggml_cuda_htrc_release_kv(int device, const void * base, size_t bytes) {
+     ggml_htrc::manager(device).release_range(base, bytes);
+--- a/ggml/src/ggml-cuda/fattn.cuh
++++ b/ggml/src/ggml-cuda/fattn.cuh
+@@ -6,7 +6,8 @@
+ 
+ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst);
+ 
+ bool ggml_cuda_htrc_consume_dirty();
++bool ggml_cuda_htrc_loop_disable_graphs(int device);
+ void ggml_cuda_htrc_mark_dirty();
+ bool ggml_cuda_is_elastic_kv(ggml_backend_buffer_t buffer, int device);
+ void ggml_cuda_htrc_release_kv(int device, const void * base, size_t bytes);
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -6753,8 +6753,9 @@
+         it->reset();
+     }
+ }
+ 
++bool ggml_cuda_htrc_loop_disable_graphs(int device);
+ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
+ 
+     ggml_cuda_set_device(cuda_ctx->device);
+@@ -6768,9 +6769,11 @@
+ 
+     ggml_cuda_graph_set_enabled(cuda_ctx, graph_key);
+ 
+     ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
+-    if (graph->is_enabled()) {
++    // Diagnostic eager modes deliberately do not capture cross-split lists.
++    // Normal baseline mode leaves the production CUDA graph path untouched.
++    if (graph->is_enabled() && !ggml_cuda_htrc_loop_disable_graphs(cuda_ctx->device)) {
+         // graph->uid is set only for a compatible graph (see ggml_cuda_graph_update_required), so a reused graph needs no new check
+         const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
+         const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
+         if (graph_compatible) {

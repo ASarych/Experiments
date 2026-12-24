@@ -1,0 +1,1 @@
+PASS 464 extracted-contract assertions (physical slot mapping, Q=1..16, epoch, mask, buffer, K/V type/stride/shape, stream, journal identity/revision). MSVC 19.51.36257, assertions enabled.
