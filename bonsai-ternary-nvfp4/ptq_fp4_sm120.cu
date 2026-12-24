@@ -1,6 +1,6 @@
 // Experimental SM120 PTQ1_0 fused FP4 MMA prototype.
-// Input activations: E2M1 packed, column-major [N][K/2], unit scales.
-// Output: row-major [M][N]. K multiple of 128. No expanded weight buffer.
+// Input activations: E2M1 packed, column-major [N][K/2], per-16 E4M3 scales (optional).
+// Output: row-major [N][M]. K multiple of 128. No expanded weight buffer.
 // PTQ blocks use 24 qs bytes, 2 qh bytes and a binary16 scale.
 // SPDX-License-Identifier: MIT
 #include <cuda_runtime.h>
@@ -32,20 +32,20 @@ __device__ __forceinline__ uint32_t pack_a(const uint8_t *p,int k){
     for(int i=0;i<4;++i) r|=uint32_t(p[k/2+i])<<(8*i);
     return r;
 }
-__device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],const uint32_t (&b)[2]){
+__device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],const uint32_t (&b)[2], uint32_t sb){
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
     // UE4M3 unit scale (0x38), four scale bytes per operand.
     uint32_t s=0x38383838u;
     asm volatile(
       "mma.sync.aligned.m16n8k64.row.col.kind::mxf4nvf4.block_scale.scale_vec::4X.f32.e2m1.e2m1.f32.ue4m3 "
-      "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, %10, {0,0}, %10, {0,0};"
+      "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, %10, {0,0}, %11, {0,0};"
       : "+f"(d[0]),"+f"(d[1]),"+f"(d[2]),"+f"(d[3])
-      : "r"(a[0]),"r"(a[1]),"r"(a[2]),"r"(a[3]),"r"(b[0]),"r"(b[1]),"r"(s));
+      : "r"(a[0]),"r"(a[1]),"r"(a[2]),"r"(a[3]),"r"(b[0]),"r"(b[1]),"r"(s), "r"(sb));
 #else
     asm volatile("trap;");
 #endif
 }
-__global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,float *y,int M,int N,int K){
+__global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,const uint8_t *scales,float global_scale,float *y,int M,int N,int K){
     int lane=threadIdx.x, g=lane/4, t=lane%4;
     int row=blockIdx.x*16+g, col=blockIdx.y*8+g;
     int nb=K/128;
@@ -61,16 +61,27 @@ __global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,float *y,int M,in
                           row<M?pack_w(w0,k+32):0u,row+8<M?pack_w(w1,k+32):0u};
             const uint8_t *p=col<N?x+size_t(col)*(K/2)+kb*64:nullptr;
             uint32_t b[2]={p?pack_a(p,k):0u,p?pack_a(p,k+32):0u};
-            mma_fp4(d,a,b);
+            uint32_t sb=0x38383838u;
+            if(scales && col<N){
+                const uint8_t *sp=scales+size_t(col)*(K/16)+kb*8+h*4;
+                sb=uint32_t(sp[0])|(uint32_t(sp[1])<<8)|(uint32_t(sp[2])<<16)|(uint32_t(sp[3])<<24);
+            }
+            mma_fp4(d,a,b,sb);
         }
         sum[0]+=d[0]*__half2float(w0.d);sum[1]+=d[1]*__half2float(w0.d);
         sum[2]+=d[2]*__half2float(w1.d);sum[3]+=d[3]*__half2float(w1.d);
     }
     int c=blockIdx.y*8+t*2;
-    for(int i=0;i<4;++i){int r=row+(i/2)*8, j=c+i%2;if(r<M&&j<N)y[size_t(r)*N+j]=sum[i];}
+    for(int i=0;i<4;++i){int r=row+(i/2)*8, j=c+i%2;if(r<M&&j<N)y[size_t(j)*M+r]=sum[i]*global_scale;}
 }
 extern "C" cudaError_t launch_ptq_fp4(const PtqBlock *w,const uint8_t *x,float *y,int m,int n,int k,cudaStream_t stream){
     if(!w||!x||!y||m<=0||n<=0||k<=0||k%128)return cudaErrorInvalidValue;
-    ptq_fp4_mma<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,y,m,n,k);
+    ptq_fp4_mma<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,nullptr,1.f,y,m,n,k);
+    return cudaGetLastError();
+}
+
+extern "C" cudaError_t launch_ptq_nvfp4(const PtqBlock *w,const uint8_t *x,const uint8_t *scales,float global_scale,float *y,int m,int n,int k,cudaStream_t stream){
+    if(!w||!x||!scales||!y||m<=0||n<=0||k<=0||k%128||!(global_scale>0.f))return cudaErrorInvalidValue;
+    ptq_fp4_mma<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,scales,global_scale,y,m,n,k);
     return cudaGetLastError();
 }
