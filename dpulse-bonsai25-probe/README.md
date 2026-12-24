@@ -100,3 +100,11 @@ Reloaded exported GGUF parity in PyTorch confirmed **zero `Q4_0` quantization dr
   3. The trimmed `d2t = 49,152` draft vocabulary drops rare/non-English tokens (visible on `russian` at `22.8%` vs `38.3%` on `math`).
 - **When `DPulse` is worth using:** models **without** a built-in MTP head or `DFlash2` draft checkpoint, or extreme VRAM budgets where a **`105 MiB` flat adapter** (`0.125 KB/tok` coarse KV) beats loading a separate draft model. On `Ternary-Bonsai-2.5-27B`, **`DFlash2-b16` remains the default drafter**.
 - The validated `LIFT + QAD/QAT + NorMuon-Hybrid` pipeline itself is reusable directly for fine-tuning `DFlash2` drafts (e.g., for `Looped T=2`).
+
+## 6. Reproducible Scripts (`scripts/`)
+
+No weights, checkpoints, or cached hidden states are distributed here. The exact probe scripts and C++ extractor are saved alongside the reusable module in [`../training-methods/normuon_qad_qat.py`](../training-methods/normuon_qad_qat.py):
+
+- [`scripts/train_dpulse_probe.py`](scripts/train_dpulse_probe.py) — full PyTorch `DPulseV4` probe trainer (`LIFT` offline memmap loader, `NorMuonHybrid`, `QAD` top-32 KL + `0.15 CE`, `Q4_0` STE `QAT` on final 25%, C++ parity check, and `Q8_0`/`Q4_0` GGUF export).
+- [`scripts/make_corpus.py`](scripts/make_corpus.py) — builds the local mixed C++/CUDA/Python/PowerShell/Markdown/Russian probe corpus.
+- [`scripts/dpulse-extract/dpulse-extract.cpp`](scripts/dpulse-extract/dpulse-extract.cpp) & [`scripts/dpulse-extract/CMakeLists.txt`](scripts/dpulse-extract/CMakeLists.txt) — C++ LIFT teacher-state extractor (`--out`) and the 5-way `--diag-decode` isolation harness.

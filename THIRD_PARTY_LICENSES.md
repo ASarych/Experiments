@@ -14,6 +14,10 @@ Original files authored in this repository are licensed under **MIT + NO CLAUDE 
 | `looped-bonsai-dflash2-htrc/runtime/Bonsai-DeepThink-Handover.py` | **MITNC-1.0** | Original 4-branch DeepThink + Handover + early-stop orchestrator (`ASarych`) |
 | `looped-bonsai-dflash2-htrc/runtime/Llama-Fast.ps1` | **MITNC-1.0** | Original Windows runtime launcher (`ASarych`) |
 | `looped-bonsai-dflash2-htrc/runtime/reexport_clean_looped_bonsai.py` | **MITNC-1.0** | Original wrapper script (`ASarych`; invokes MIT-licensed `export_adapter_overlay.py` from `prismml-looped-llama.cpp`) |
+| `training-methods/normuon_qad_qat.py` | **MITNC-1.0** | Original reusable PyTorch implementation (`ASarych`) of methods from LIFT, QATFactory, and NorMuon |
+| `dpulse-bonsai25-probe/scripts/train_dpulse_probe.py` | **MITNC-1.0** | Original DPulse v4 fine-tuning probe & GGUF exporter script (`ASarych`; no weights redistributed) |
+| `dpulse-bonsai25-probe/scripts/make_corpus.py` | **MITNC-1.0** | Original local probe corpus builder (`ASarych`) |
+| `dpulse-bonsai25-probe/scripts/dpulse-extract/*` | **MITNC-1.0** | Original C++ LIFT extractor wrapper (`ASarych`; links against MIT `llama.cpp` and CC BY-NC 4.0 [`kinoyu-ai/llama.cpp-dpulse`](https://github.com/kinoyu-ai/llama.cpp-dpulse) APIs) |
 | All other `README.md` reports & original analyses | **MITNC-1.0** | Original documentation (`ASarych`) |
 
 ---
@@ -73,4 +77,5 @@ SOFTWARE.
 ### 3. External Weights / Adapters Referenced (Not Redistributed Here)
 
 - `sliderforthewin/Looped-Qwen3.8-27B` (`v3.1/ckpt_200`, `model-mtp.safetensors`) — MIT License.
+- [`Kinoyu-ai/DPulse`](https://huggingface.co/Kinoyu-ai/DPulse) / [`kinoyu-ai/llama.cpp-dpulse`](https://github.com/kinoyu-ai/llama.cpp-dpulse) — **CC BY-NC 4.0** (referenced only; no adapter weights or patches redistributed here).
 - `Ternary-Bonsai-2.5-27B`, `Bonsai25-DFlash2-b16`, `Qwen3.8-27B`, `Sabi-Noema-1.5` — subject to their respective upstream Hugging Face model licenses.
