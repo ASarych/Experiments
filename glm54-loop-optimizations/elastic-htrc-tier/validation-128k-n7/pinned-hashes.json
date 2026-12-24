@@ -1,0 +1,27 @@
+[
+  {
+    "Algorithm": "SHA256",
+    "Hash": "BF3E6E0831E453E58B957EEEAB6C87B0D7B6BEC9380D22D823E27052E166C48B",
+    "Path": "D:\\Runtime\\internal\\llama\\llama-server.exe"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "E57692262FC7BBE2E9CF99F3ADCE1FC126DD9EF9AB684D7ECFE983AF4F0E15A1",
+    "Path": "D:\\Runtime\\internal\\llama\\llama-server-impl.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "A9CE578C4C00ACAF3AECFF8971CF993F44B8075BB644AA787057F128264051EB",
+    "Path": "D:\\Runtime\\internal\\llama\\llama-common.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "36745CE17DBE5C869C7301CE03077C50DECA410351B01C4B2D03C12EEAD56926",
+    "Path": "D:\\Runtime\\internal\\llama\\llama.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "2EE656D7C5099DD2409A32D736EF7F6DFBBACD985417E463C8A86C472EE0D377",
+    "Path": "D:\\Runtime\\internal\\llama\\ggml-cuda.dll"
+  }
+]
