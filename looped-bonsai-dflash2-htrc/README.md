@@ -97,6 +97,6 @@ See [`../THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md) for full upstream
 
 ---
 
-## 5. Open Tasks
+## 5. Prompt-Prefix Caching (`ws40`)
 
-- **[Fix `qwen35_looped` Context Checkpoints (`ws40`) for Prompt-Prefix Caching (`seq_rm`)](TASKS.md)** — High priority. Restoring `n_ctx_checkpoints > 0` safely will allow removing the `--no-cache-prompt` workaround in `looped` mode and avoid full re-prefill of `~11.8K`-token agentic prompts on every turn.
+The opt-in checkpoint fix completed the shared-prefix regression test on Looped Bonsai + DFlash2-b16 + HTRC v5 on RTX 5070 Ti. The two repeat requests reused more than 10K tokens each and produced the same eight greedy tokens as their cache-disabled controls. See [the patches, activation options, and GPU results](TASKS.md).
