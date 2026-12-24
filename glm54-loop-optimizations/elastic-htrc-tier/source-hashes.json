@@ -1,0 +1,18 @@
+{
+  "src/llama-kv-cache.cpp": {
+    "base_sha256": "7e79b629c2d8411e9fb22429440925f78a2e757d3efaf5f6f0b728ac64bef8e5",
+    "modified_sha256": "3abc2741f36302b5bed22735bbd4a0f46b03312dbd5dfc374190cee6b9bd0176"
+  },
+  "ggml/src/ggml-cuda/elastic-kv-policy.h": {
+    "base_sha256": "7fa129001ffad59702bf79c9123c32481d94473684a8b2236e80a5df60af7e4d",
+    "modified_sha256": "0ba6c4ae09f18007eadd6dc03813c2eec8a9f7567d178c6b2036df861936f796"
+  },
+  "ggml/src/ggml-cuda/fattn-htrc.cuh": {
+    "base_sha256": "e2a50e9793a91c001c2232b5b3e17ddb365a17f4a1c94d1d52909a63e76681b8",
+    "modified_sha256": "777ef14055c02108d0b096ae8511e6a38224b09f21df3a7811e1da31945350a0"
+  },
+  "ggml/src/ggml-cuda/ggml-cuda.cu": {
+    "base_sha256": "0af9ac81a34f99d25eab2c2e7817fb2d7632c9f73e189a0b4868cda8591c0659",
+    "modified_sha256": "af3ce5c53f8e6e86755a81d108e539be4302c736da30e4eb07dc46f00ef72a42"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "count_prod": 208,
+  "count_ws40": 208,
+  "same": 180,
+  "different": [
+    "ggml-cuda.124.sm_120a.cubin",
+    "ggml-cuda.137.sm_120a.cubin",
+    "ggml-cuda.138.sm_120a.cubin",
+    "ggml-cuda.139.sm_120a.cubin",
+    "ggml-cuda.140.sm_120a.cubin",
+    "ggml-cuda.141.sm_120a.cubin",
+    "ggml-cuda.142.sm_120a.cubin",
+    "ggml-cuda.143.sm_120a.cubin",
+    "ggml-cuda.144.sm_120a.cubin",
+    "ggml-cuda.145.sm_120a.cubin",
+    "ggml-cuda.146.sm_120a.cubin",
+    "ggml-cuda.147.sm_120a.cubin",
+    "ggml-cuda.148.sm_120a.cubin",
+    "ggml-cuda.149.sm_120a.cubin",
+    "ggml-cuda.150.sm_120a.cubin",
+    "ggml-cuda.151.sm_120a.cubin",
+    "ggml-cuda.152.sm_120a.cubin",
+    "ggml-cuda.153.sm_120a.cubin",
+    "ggml-cuda.154.sm_120a.cubin",
+    "ggml-cuda.155.sm_120a.cubin",
+    "ggml-cuda.156.sm_120a.cubin",
+    "ggml-cuda.157.sm_120a.cubin",
+    "ggml-cuda.158.sm_120a.cubin",
+    "ggml-cuda.183.sm_120a.cubin",
+    "ggml-cuda.184.sm_120a.cubin",
+    "ggml-cuda.36.sm_120a.cubin",
+    "ggml-cuda.38.sm_120a.cubin",
+    "ggml-cuda.39.sm_120a.cubin"
+  ],
+  "htrc": [
+    {
+      "file": "ggml-cuda.25.sm_120a.cubin",
+      "same": true,
+      "prod_sha256": "80a4e908ddd09bc3820870d22ab48735e6c9bdb51eaba024e8ab071d81c46e5e",
+      "ws40_sha256": "80a4e908ddd09bc3820870d22ab48735e6c9bdb51eaba024e8ab071d81c46e5e",
+      "prod_bytes": 4614136,
+      "ws40_bytes": 4614136
+    }
+  ]
+}
