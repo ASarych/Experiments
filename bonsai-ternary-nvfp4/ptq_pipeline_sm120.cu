@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "nvfp4_launch_guard.cuh"
 
 struct PtqBlock { uint8_t qs[24], qh[2]; __half d; };
 static_assert(sizeof(PtqBlock)==28);
@@ -33,7 +34,7 @@ __device__ __forceinline__ uint32_t pack_a(const uint8_t *p,int k){
     return r;
 }
 __device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],const uint32_t (&b)[2], uint32_t sb){
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
+#if defined(__CUDA_ARCH__)
     // UE4M3 unit scale (0x38), four scale bytes per operand.
     uint32_t s=0x38383838u;
     asm volatile(
@@ -41,8 +42,6 @@ __device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],con
       "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, {%10}, {%12,%12}, {%11}, {%12,%12};"
       : "+f"(d[0]),"+f"(d[1]),"+f"(d[2]),"+f"(d[3])
       : "r"(a[0]),"r"(a[1]),"r"(a[2]),"r"(a[3]),"r"(b[0]),"r"(b[1]),"r"(s), "r"(sb), "h"(uint16_t(0)));
-#else
-    asm volatile("trap;");
 #endif
 }
 struct Fragment {uint32_t a[4],b[2],sb;};
@@ -84,7 +83,8 @@ __global__ void ptq_pipeline(const PtqBlock*w,const uint8_t*x,const uint8_t*scal
  for(int i=0;i<4;i++){int r=row+(i/2)*8,c=blockIdx.y*8+t*2+i%2;if(r<M&&c<N)y[size_t(c)*M+r]=sum[i]*global;}
 }
 extern "C" cudaError_t launch_ptq_pipeline(const PtqBlock*w,const uint8_t*x,const uint8_t*scales,float global,float*y,int m,int n,int k,cudaStream_t stream){
- if(!w||!x||!scales||!y||m<=0||n<=0||k<=0||k%128||!(global>0))return cudaErrorInvalidValue;
- ptq_pipeline<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,scales,global,y,m,n,k);
+ if(!w||!x||!scales||!y||!ptq_contract::matrix(m,n,k,128,8)||!ptq_contract::finite_positive(global))return cudaErrorInvalidValue;
+ cudaError_t e=check_nvfp4_device();if(e!=cudaSuccess)return e;
+ ptq_pipeline<<<dim3(ptq_contract::tiles(m,16),ptq_contract::tiles(n,8)),32,0,stream>>>(w,x,scales,global,y,m,n,k);
  return cudaGetLastError();
 }

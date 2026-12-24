@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "contracts.h"
 struct Block {uint8_t qs[24],qh[2]; __half d;};
 static_assert(sizeof(Block)==28);
 __device__ __forceinline__ uint32_t load4(const uint8_t*p){
@@ -48,7 +49,7 @@ __global__ void swar_ptq(const Block*w,const float*x,float*y,int m,int n,int k){
  if(!lane)y[size_t(col)*m+row]=total;
 }
 extern "C" cudaError_t launch_ptq_swar(const Block*w,const float*x,float*y,int m,int n,int k,cudaStream_t stream){
- if(!w||!x||!y||m<=0||n<=0||n>65535||k<=0||k%128)return cudaErrorInvalidValue;
- swar_ptq<<<dim3((m+3)/4,n),128,0,stream>>>(w,x,y,m,n,k);
+ if(!w||!x||!y||!ptq_contract::matrix(m,n,k,128,1))return cudaErrorInvalidValue;
+ swar_ptq<<<dim3(ptq_contract::tiles(m,4),n),128,0,stream>>>(w,x,y,m,n,k);
  return cudaGetLastError();
 }

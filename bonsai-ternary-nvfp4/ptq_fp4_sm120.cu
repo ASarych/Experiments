@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "nvfp4_launch_guard.cuh"
 
 struct PtqBlock { uint8_t qs[24], qh[2]; __half d; };
 static_assert(sizeof(PtqBlock)==28);
@@ -33,7 +34,7 @@ __device__ __forceinline__ uint32_t pack_a(const uint8_t *p,int k){
     return r;
 }
 __device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],const uint32_t (&b)[2], uint32_t sb){
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1200
+#if defined(__CUDA_ARCH__)
     // UE4M3 unit scale (0x38), four scale bytes per operand.
     uint32_t s=0x38383838u;
     asm volatile(
@@ -41,8 +42,6 @@ __device__ __forceinline__ void mma_fp4(float (&d)[4],const uint32_t (&a)[4],con
       "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, {%10}, {%12,%12}, {%11}, {%12,%12};"
       : "+f"(d[0]),"+f"(d[1]),"+f"(d[2]),"+f"(d[3])
       : "r"(a[0]),"r"(a[1]),"r"(a[2]),"r"(a[3]),"r"(b[0]),"r"(b[1]),"r"(s), "r"(sb), "h"(uint16_t(0)));
-#else
-    asm volatile("trap;");
 #endif
 }
 __global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,const uint8_t *scales,float global_scale,float *y,int M,int N,int K){
@@ -52,8 +51,8 @@ __global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,const uint8_t *sc
     float sum[4]={};
     for(int kb=0;kb<nb;++kb){
         PtqBlock z{};
-        const PtqBlock &w0=row<M?w[row*nb+kb]:z;
-        const PtqBlock &w1=row+8<M?w[(row+8)*nb+kb]:z;
+        const PtqBlock &w0=row<M?w[ptq_contract::block_index(row,nb,kb)]:z;
+        const PtqBlock &w1=row+8<M?w[ptq_contract::block_index(row+8,nb,kb)]:z;
         float d[4]={};
         for(int h=0;h<2;++h){
             int k=h*64+t*8;
@@ -75,13 +74,15 @@ __global__ void ptq_fp4_mma(const PtqBlock *w,const uint8_t *x,const uint8_t *sc
     for(int i=0;i<4;++i){int r=row+(i/2)*8, j=c+i%2;if(r<M&&j<N)y[size_t(j)*M+r]=sum[i]*global_scale;}
 }
 extern "C" cudaError_t launch_ptq_fp4(const PtqBlock *w,const uint8_t *x,float *y,int m,int n,int k,cudaStream_t stream){
-    if(!w||!x||!y||m<=0||n<=0||k<=0||k%128)return cudaErrorInvalidValue;
-    ptq_fp4_mma<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,nullptr,1.f,y,m,n,k);
+    if(!w||!x||!y||!ptq_contract::matrix(m,n,k,128,8))return cudaErrorInvalidValue;
+    cudaError_t e=check_nvfp4_device();if(e!=cudaSuccess)return e;
+    ptq_fp4_mma<<<dim3(ptq_contract::tiles(m,16),ptq_contract::tiles(n,8)),32,0,stream>>>(w,x,nullptr,1.f,y,m,n,k);
     return cudaGetLastError();
 }
 
 extern "C" cudaError_t launch_ptq_nvfp4(const PtqBlock *w,const uint8_t *x,const uint8_t *scales,float global_scale,float *y,int m,int n,int k,cudaStream_t stream){
-    if(!w||!x||!scales||!y||m<=0||n<=0||k<=0||k%128||!(global_scale>0.f))return cudaErrorInvalidValue;
-    ptq_fp4_mma<<<dim3((m+15)/16,(n+7)/8),32,0,stream>>>(w,x,scales,global_scale,y,m,n,k);
+    if(!w||!x||!scales||!y||!ptq_contract::matrix(m,n,k,128,8)||!ptq_contract::finite_positive(global_scale))return cudaErrorInvalidValue;
+    cudaError_t e=check_nvfp4_device();if(e!=cudaSuccess)return e;
+    ptq_fp4_mma<<<dim3(ptq_contract::tiles(m,16),ptq_contract::tiles(n,8)),32,0,stream>>>(w,x,scales,global_scale,y,m,n,k);
     return cudaGetLastError();
 }

@@ -5,14 +5,16 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include "contracts.h"
 struct Block { uint8_t qs[24], qh[2]; __half d; };
 static_assert(sizeof(Block)==28);
-__constant__ uint32_t trit_lut[256];
-extern "C" cudaError_t ptq_init_lut(){
- uint32_t a[256];
- for(unsigned b=0;b<256;b++){unsigned v=b,r=0;for(int t=0;t<5;t++){v*=3;r|=(v>>8)<<(2*t);v&=255;}a[b]=r;}
- return cudaMemcpyToSymbol(trit_lut,a,sizeof(a));
-}
+// Each CUDA module/context receives initialized constant storage. No first-use
+// copy, mutable initialization flag, device/stream ordering or reset race.
+static __constant__ uint32_t trit_lut[256] = {
+#include "trit_lut.inc"
+};
+// Keep the former ABI for callers that initialized explicitly.
+extern "C" cudaError_t ptq_init_lut(){ return cudaSuccess; }
 template<int Mode> __device__ __forceinline__ float dot(const Block &b,const float *x){
  float s=0;
  #pragma unroll
@@ -44,8 +46,8 @@ template<int Mode> __global__ void matvec(const Block *w,const float *x,float *y
  if(!lane)y[size_t(col)*m+row]=s;
 }
 extern "C" cudaError_t launch_ptq_variants(const Block*w,const float*x,float*y,int m,int n,int k,int mode,cudaStream_t stream){
- if(!w||!x||!y||m<=0||n<=0||k<=0||k%128||n>65535)return cudaErrorInvalidValue;
- dim3 grid((m+3)/4,n);
+ if(!w||!x||!y||!ptq_contract::matrix(m,n,k,128,1))return cudaErrorInvalidValue;
+ dim3 grid(ptq_contract::tiles(m,4),n);
  switch(mode){case 0:matvec<0><<<grid,128,0,stream>>>(w,x,y,m,n,k);break;
  case 1:matvec<1><<<grid,128,0,stream>>>(w,x,y,m,n,k);break;
  case 2:matvec<2><<<grid,128,0,stream>>>(w,x,y,m,n,k);break;
