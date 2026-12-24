@@ -1,0 +1,75 @@
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+VRAM free=15769534464 total=17066360832
+SMALL M=1 N=1 K=128
+TRANSFER PTQ+FP32_H2D bytes=540 wall_ms=1.113 other_formats_H2D bytes=584 wall_ms=0.255
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+SMALL M=7 N=3 K=256
+TRANSFER PTQ+FP32_H2D bytes=3464 wall_ms=1.460 other_formats_H2D bytes=6128 wall_ms=0.253
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=26.986328 nrmse=0.084236741 cos=0.996528723 bitdiff=21
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+SMALL M=9 N=7 K=128
+TRANSFER PTQ+FP32_H2D bytes=3836 wall_ms=1.492 other_formats_H2D bytes=4744 wall_ms=0.253
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=34.9375 nrmse=0.073380917 cos=0.997338431 bitdiff=56
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+SMALL M=16 N=8 K=384
+TRANSFER PTQ+FP32_H2D bytes=13632 wall_ms=1.479 other_formats_H2D bytes=21888 wall_ms=0.239
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=46.391602 nrmse=0.088658869 cos=0.996075161 bitdiff=128
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+SMALL M=17 N=9 K=256
+TRANSFER PTQ+FP32_H2D bytes=10168 wall_ms=1.493 other_formats_H2D bytes=15760 wall_ms=0.251
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=41.858398 nrmse=0.10265387 cos=0.994743010 bitdiff=153
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+SMALL M=33 N=17 K=128
+TRANSFER PTQ+FP32_H2D bytes=9628 wall_ms=1.453 other_formats_H2D bytes=15176 wall_ms=0.252
+ERR scalar_0 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR scalar_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR activation_quant_error max=46.53125 nrmse=0.093791938 cos=0.995662107 bitdiff=526
+ERR direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR raw max=0 nrmse=0 cos=1.000000000 bitdiff=0
+SMALL PASS quant byte parity + LUT without init + invalid global/shape/group
+ALL SMALL PASS

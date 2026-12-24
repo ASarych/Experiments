@@ -1,0 +1,27 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+VRAM free=15769534464 total=17066360832
+SHAPE M=5120 N=1 K=17408
+TRANSFER PTQ+FP32_H2D bytes=19566592 wall_ms=4.116 other_formats_H2D bytes=228427776 wall_ms=31.770
+ERR quant_loss_bf16 max=81.264282 nrmse=0.097240737 cos=0.995261584 bitdiff=5120
+ERR direct_vs_quant_ref max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR pipeline_vs_quant_ref max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR native_vs_quant_ref max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR swar_vs_original_bf16 max=1.4899902 nrmse=0.0016902266 cos=0.999998572 bitdiff=5117
+TIME swar reps=30 gpu_ms=0.457683 wall_ms=0.459663
+TIME scalar_0 reps=30 gpu_ms=0.457253 wall_ms=0.459180
+TIME scalar_1 reps=30 gpu_ms=0.457145 wall_ms=0.459263
+TIME scalar_2 reps=30 gpu_ms=0.255787 wall_ms=0.257683
+TIME cublas_bf16_original reps=30 gpu_ms=0.425310 wall_ms=0.429287
+TIME quant_only reps=30 gpu_ms=0.003629 wall_ms=0.005480
+TIME direct_only reps=17 gpu_ms=1.115417 wall_ms=1.119141
+TIME pipeline_only reps=27 gpu_ms=0.739717 wall_ms=0.741815
+TIME native_only reps=30 gpu_ms=0.174179 wall_ms=0.176147
+TIME direct_with_quant reps=17 gpu_ms=1.118714 wall_ms=1.122100
+TIME pipeline_with_quant reps=26 gpu_ms=0.788634 wall_ms=0.790900
+TIME native_with_quant reps=30 gpu_ms=0.142929 wall_ms=0.145023
+TRANSFER output_D2H bytes=20480 wall_ms=0.082
+TIME ggml_production_PTQ1_0 reps=30 wall_ms=0.022357 (graph, activation preparation included)
+ERR ggml_vs_original_bf16 max=4.5311737 nrmse=0.0052095229 cos=0.999986436 bitdiff=5120
+BENCH PASS

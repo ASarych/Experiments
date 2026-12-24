@@ -64,8 +64,11 @@ checking asynchronous errors.
 
 ## Verification status
 
-CPU tests do not exercise Tensor Cores. GPU numerical parity (including
-NaN scale handling), device memory checks, disassembly, and timing are still
-required. Timing should use the same input/shape and separately report
+The RTX 5070 Ti hardware gate and eleven comparative benchmarks were
+completed on 2026-12-24. See [HARDWARE_REPORT_20261224.md](HARDWARE_REPORT_20261224.md).
+**Do not enable these experimental kernels in production**; the installed
+PTQ1_0 backend was both faster and more accurate on the tested fixtures.
+
+CPU tests do not exercise Tensor Cores. Hardware numerical parity, malformed activation markers, disassembly and timing are documented in the report. Broader full-model validation and device memory analysis are not established. Timing should use the same input/shape and separately report
 activation quantization, kernel-only CUDA-event timing after warm-up, host
 launch/guard overhead, and full end-to-end time. No speedup is claimed here.

@@ -156,7 +156,7 @@ struct Gpu {
  void gemm(){float a=1,b=0;CB(cublasGemmEx(blas,CUBLAS_OP_T,CUBLAS_OP_N,f.m,f.n,f.k,&a,wb.p,CUDA_R_16BF,f.k,xb.p,CUDA_R_16BF,f.k,&b,y.p,CUDA_R_32F,f.m,CUBLAS_COMPUTE_32F,CUBLAS_GEMM_DEFAULT));}
  std::vector<float> output(){CK(cudaStreamSynchronize(stream));return y.get();}
 };
-static void small(int m,int n,int k){
+static void run_small(int m,int n,int k){
  std::printf("SMALL M=%d N=%d K=%d\n",m,n,k);Fixture f(m,n,k,false);Gpu g(f);
  auto expected=f.oracle(f.x);
  for(int i=0;i<3;i++){g.scalar(i);auto e=errors(expected,g.output());report(("scalar_"+std::to_string(i)).c_str(),e);REQ(e.nrmse<1e-6);}
@@ -266,7 +266,7 @@ int main(int argc,char**argv){
  try{int dev=0;CK(cudaGetDevice(&dev));cudaDeviceProp p;CK(cudaGetDeviceProperties(&p,dev));std::printf("DEVICE %s CC=%d.%d\n",p.name,p.major,p.minor);
   size_t free,total;CK(cudaMemGetInfo(&free,&total));std::printf("VRAM free=%zu total=%zu\n",free,total);REQ(free>(size_t(1)<<30));
   const std::string mode=argc>1?argv[1]:"small";
-  if(mode=="small"){small(1,1,128);small(7,3,256);small(9,7,128);small(16,8,384);small(17,9,256);small(33,17,128);std::puts("ALL SMALL PASS");return 0;}
+  if(mode=="small"){run_small(1,1,128);run_small(7,3,256);run_small(9,7,128);run_small(16,8,384);run_small(17,9,256);run_small(33,17,128);std::puts("ALL SMALL PASS");return 0;}
 #ifdef PTQ_WITH_GGML
   Ggml *prod=nullptr; if(argc>=6){std::string d=argv[5];std::wstring wd(d.begin(),d.end());prod=new Ggml(wd.c_str());}
 #endif
