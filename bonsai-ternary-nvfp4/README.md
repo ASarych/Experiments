@@ -77,3 +77,7 @@ Further two-slice activation approximation was implemented and hardware-tested i
 [RESIDUAL_FP4_REPORT_20261224.md](RESIDUAL_FP4_REPORT_20261224.md): much lower
 numerical error than single FP4, but still slower and less accurate than the
 installed PTQ runtime; retain as reference only.
+
+The [cooperative shared-tile experiment](COOPERATIVE_PTQ_REPORT_20261224.md)
+reduced the old FP4 kernel latency by 5.6–9.8x, but remains 2.2–4.0x
+slower than the installed PTQ backend. It is opt-in research only.

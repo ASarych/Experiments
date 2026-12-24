@@ -1,0 +1,29 @@
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+COOPERATIVE M=17 N=9 K=384 synthetic arbitrary FP16 scales
+TRANSFER PTQ+FP32_H2D bytes=15252 wall_ms=1.523 other_formats_H2D bytes=23640 wall_ms=0.262
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.48632812 nrmse=0.095920077 cos=0.995399570 bitdiff=3426
+ERR activation_residual max=0.055664062 nrmse=0.0088012642 cos=0.999961312 bitdiff=3291
+ERR output_single_vs_original_BF16 max=8.1654129 nrmse=0.090716423 cos=0.995984554 bitdiff=153
+ERR output_residual_vs_original_BF16 max=0.90335464 nrmse=0.010193906 cos=0.999948897 bitdiff=153
+ERR hardware_single_vs_cpu_sample max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR hardware_residual_vs_cpu_sample max=1.1920929e-07 nrmse=2.0694159e-09 cos=1.000000000 bitdiff=1
+TIME single_quant_only reps=30 gpu_ms=0.004369 wall_ms=0.006653
+TIME residual_quant_only reps=30 gpu_ms=0.006765 wall_ms=0.008657
+TIME single_mma_only reps=30 gpu_ms=0.029015 wall_ms=0.030980
+TIME residual_fused_mma_only reps=30 gpu_ms=0.031263 wall_ms=0.033230
+TIME single_with_quant reps=30 gpu_ms=0.031927 wall_ms=0.033847
+TIME residual_fused_with_quant reps=30 gpu_ms=0.035938 wall_ms=0.037843
+ERR coop_single_vs_direct_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_single_CPU_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_CPU_2 max=3.8146973e-06 nrmse=1.7472925e-08 cos=1.000000000 bitdiff=12
+ERR coop_single_vs_direct_4 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_4 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_single_CPU_4 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_CPU_4 max=3.8146973e-06 nrmse=1.7472925e-08 cos=1.000000000 bitdiff=12
+ERR coop_single_vs_direct_8 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_8 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_single_CPU_8 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_CPU_8 max=3.8146973e-06 nrmse=1.7472925e-08 cos=1.000000000 bitdiff=12
+COOPERATIVE PASS

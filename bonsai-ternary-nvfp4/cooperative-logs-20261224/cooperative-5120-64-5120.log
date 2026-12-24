@@ -1,0 +1,39 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+COOPERATIVE M=5120 N=64 K=5120 synthetic arbitrary FP16 scales
+TRANSFER PTQ+FP32_H2D bytes=7045120 wall_ms=2.142 other_formats_H2D bytes=67829760 wall_ms=9.945
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.58691406 nrmse=0.095875687 cos=0.995405394 bitdiff=326387
+ERR activation_residual max=0.088867188 nrmse=0.0087655546 cos=0.999961585 bitdiff=314189
+ERR output_single_vs_original_BF16 max=48.963786 nrmse=0.095960751 cos=0.995404452 bitdiff=327680
+ERR output_residual_vs_original_BF16 max=4.7019806 nrmse=0.0091136496 cos=0.999959018 bitdiff=327680
+ERR hardware_single_vs_cpu_sample max=3.0517578e-05 nrmse=1.129474e-07 cos=1.000000000 bitdiff=12
+ERR hardware_residual_vs_cpu_sample max=2.2888184e-05 nrmse=8.8508432e-08 cos=1.000000000 bitdiff=10
+TIME single_quant_only reps=30 gpu_ms=0.005777 wall_ms=0.007880
+TIME residual_quant_only reps=30 gpu_ms=0.010177 wall_ms=0.012207
+TIME single_mma_only reps=23 gpu_ms=0.862211 wall_ms=0.865148
+TIME residual_fused_mma_only reps=21 gpu_ms=0.941280 wall_ms=0.944681
+TIME single_with_quant reps=23 gpu_ms=0.928280 wall_ms=0.931322
+TIME residual_fused_with_quant reps=20 gpu_ms=0.954123 wall_ms=0.958215
+TIME ggml_production_PTQ1_0 reps=30 wall_ms=0.037083 (graph, activation preparation included)
+ERR ggml_vs_original_bf16 max=2.9784393 nrmse=0.0056423556 cos=0.999984555 bitdiff=327678
+ERR coop_single_vs_direct_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME coop_single_only_NW2 reps=30 gpu_ms=0.162599 wall_ms=0.164677
+TIME coop_residual_only_NW2 reps=30 gpu_ms=0.181070 wall_ms=0.183140
+TIME coop_single_with_quant_NW2 reps=30 gpu_ms=0.167555 wall_ms=0.169493
+TIME coop_residual_with_quant_NW2 reps=30 gpu_ms=0.190318 wall_ms=0.192437
+ERR coop_single_vs_direct_4 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_4 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME coop_single_only_NW4 reps=30 gpu_ms=0.106062 wall_ms=0.110320
+TIME coop_residual_only_NW4 reps=30 gpu_ms=0.167383 wall_ms=0.169483
+TIME coop_single_with_quant_NW4 reps=30 gpu_ms=0.111262 wall_ms=0.113357
+TIME coop_residual_with_quant_NW4 reps=30 gpu_ms=0.177556 wall_ms=0.179663
+ERR coop_single_vs_direct_8 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused_8 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME coop_single_only_NW8 reps=30 gpu_ms=0.088081 wall_ms=0.090220
+TIME coop_residual_only_NW8 reps=30 gpu_ms=0.136692 wall_ms=0.138810
+TIME coop_single_with_quant_NW8 reps=30 gpu_ms=0.093015 wall_ms=0.095120
+TIME coop_residual_with_quant_NW8 reps=30 gpu_ms=0.146359 wall_ms=0.148300
+COOPERATIVE PASS

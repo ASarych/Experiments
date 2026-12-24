@@ -1,0 +1,20 @@
+/*0680*/                   LDGSTS.E [R17], desc[UR8][R12.64] ;                                       /* 0x000000000c117fae */
+/*09e0*/                   LDGSTS.E [R15], desc[UR8][R12.64] ;                                       /* 0x000000000c0f7fae */
+/*0f00*/                   LDGSTS.E [R29], desc[UR8][R14.64] ;                                       /* 0x000000000e1d7fae */
+/*10e0*/                   LDGSTS.E [R9], desc[UR8][R14.64] ;                                        /* 0x000000000e097fae */
+/*12c0*/                   LDGSTS.E [R15], desc[UR8][R8.64] ;                                        /* 0x00000000080f7fae */
+/*1340*/                   LDGDEPBAR ;                                                               /* 0x00000000000079af */
+/*13a0*/                   DEPBAR.LE SB0, 0x0 ;                                                      /* 0x000080000000791a */
+/*13b0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                                             /* 0x0000000000007b1d */
+/*1d50*/                   LDGSTS.E [R19], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c137fae */
+/*1ed0*/                   LDGSTS.E [R17], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c117fae */
+/*2040*/                   LDGSTS.E [R15], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c0f7fae */
+/*2460*/                   LDGSTS.E [R49], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c317fae */
+/*2930*/                   LDGSTS.E [R47], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c2f7fae */
+/*2b70*/                   LDGSTS.E [R51], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c337fae */
+/*2db0*/                   LDGSTS.E [R53], desc[UR8][R12.64+0x1c] ;                                  /* 0x0000001c0c357fae */
+/*2ec0*/                   LDGDEPBAR ;                                                               /* 0x00000000000079af */
+/*3350*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                                             /* 0x0000000000007b1d */
+/*3820*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;                                             /* 0x0000000000007b1d */
+/*3a30*/                   OMMA.SF.16864.F32.E2M1.E2M1.UE4M3.4X R16, R12, R16, RZ, R31, R32, URZ ;   /* 0x72001f100c10747f */
+/*3b20*/                   OMMA.SF.16864.F32.E2M1.E2M1.UE4M3.4X R16, R12, R32, R16, R31, R36, URZ ;  /* 0x72401f200c10747f */
