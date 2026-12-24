@@ -1,0 +1,26 @@
+{
+  "ggml/src/ggml-cuda/fattn-htrc.cuh": {
+    "tier_or_original_sha256": "c1e6fe6921e41dca13d689e0c50c71f1bfb4dbafd1bd83ffc467f53db1467435",
+    "combined_sha256": "2d9f135501b2de54b478984ae2ffaadd8ff1168198af88a01e51b7d83d8391f4"
+  },
+  "ggml/src/ggml-cuda/fattn.cu": {
+    "tier_or_original_sha256": "5d433af73204f63b63c171944a98301a2b8438c327b07f3fb2e7a050447b1824",
+    "combined_sha256": "4ac0661003961b8e5ea37d2a0420f111fe1a282741436f786f156d0522753035"
+  },
+  "ggml/src/ggml-cuda/fattn.cuh": {
+    "tier_or_original_sha256": "47c01934cfd9cc0b6729aa4ef22f381456d02eb728c546283930faebbd1b4e18",
+    "combined_sha256": "1e3f2f08318d06e48bcf3039ec1c05e86b8ca3a2657830eafc7a83abc2023e45"
+  },
+  "ggml/src/ggml-cuda/ggml-cuda.cu": {
+    "tier_or_original_sha256": "8e3484601b6156ca8e77e67175af626d6d5c35fb4bf2d46e635b83f979ab6b9b",
+    "combined_sha256": "7a16d4721fb1609bc9c7e44d770cb70f850e2b8cdeec7a8426810401829be6d3"
+  },
+  "src/llama-context.cpp": {
+    "tier_or_original_sha256": "3382677279ad99e70be3309c8fbe6da5d1ff90af3cf7c8be35dd91f2774ca3e3",
+    "combined_sha256": "a6a7a3ba2ff38f45ae2103c77b628ba48f281eea687d3faf1c77ba8f8901234e"
+  },
+  "src/llama-graph.cpp": {
+    "tier_or_original_sha256": "407eb9a23f5da07ae91a4430695baf988ca049bc811cddc9414b40797ae0994c",
+    "combined_sha256": "d5e49ae65b853f5e6724c04db8e2854fa3262c29c79e884581379ae85065785c"
+  }
+}
