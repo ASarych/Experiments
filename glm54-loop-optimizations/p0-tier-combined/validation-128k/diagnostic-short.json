@@ -1,0 +1,32 @@
+{
+  "prompt_tokens": 16638,
+  "trace": true,
+  "diagnostic_not_performance": true,
+  "receipts": [
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1057",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1065",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1073",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1081",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1089",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1097",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1105",
+    "[HTRC loop device guard] hit=0 fallback=0 eval=1113",
+    "[HTRC loop device guard] hit=320 fallback=0 eval=1121",
+    "11.18.377.171 I slot print_timing: id  0 | task 554 |    graphs reused =         46",
+    "11.18.377.182 I slot print_timing: id  0 | task 554 | draft acceptance = 0.80303 (   53 accepted /    66 generated), mean len =  6.30"
+  ],
+  "content": "VELVET-7162\n1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, ",
+  "timings": {
+    "cache_n": 0,
+    "prompt_n": 16638,
+    "prompt_ms": 16832.903,
+    "prompt_per_token_ms": 1.0117143286452697,
+    "prompt_per_second": 988.4213079585858,
+    "predicted_n": 64,
+    "predicted_ms": 690.772,
+    "predicted_per_token_ms": 10.964634920634921,
+    "predicted_per_second": 91.20230698406999,
+    "draft_n": 66,
+    "draft_n_accepted": 53
+  }
+}
