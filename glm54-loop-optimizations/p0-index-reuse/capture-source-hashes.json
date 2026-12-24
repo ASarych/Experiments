@@ -1,0 +1,18 @@
+{
+  "ggml/src/ggml-cuda/fattn-htrc.cuh": {
+    "eager_sha256": "5894779492ad5cc406629eb2f9036fe706c17837d5aec44f81e3e43b3728c567",
+    "capture_sha256": "c5d8f2d6ac9a524b6fb9e3605e8ca28c1bd7c8dff6a727feabae5d02b3db2998"
+  },
+  "ggml/src/ggml-cuda/fattn.cu": {
+    "eager_sha256": "36f166a15064fc5d8d33c94f9e1002d52f6d07ab6150c80316863542a2abe663",
+    "capture_sha256": "a408f2be9cd73383f203bbdd32ffdf6d0509c062ce18ae06d9c5578101161b44"
+  },
+  "ggml/src/ggml-cuda/ggml-cuda.cu": {
+    "eager_sha256": "2c5052f7f80c3f68fa23845885f2e4a5358b2a70526be6db0c4ed85ab5a2586c",
+    "capture_sha256": "377821e13e0db947eb16e6bd9fd59fc5b6a90234847d0c167b706532081a247a"
+  },
+  "src/llama-graph.cpp": {
+    "eager_sha256": "98f165b367dcdcd0c8951d47375de5aebe43b60243855bc7aafbdadc9bce09fb",
+    "capture_sha256": "d5e49ae65b853f5e6724c04db8e2854fa3262c29c79e884581379ae85065785c"
+  }
+}

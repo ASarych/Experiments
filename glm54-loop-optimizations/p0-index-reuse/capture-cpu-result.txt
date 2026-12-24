@@ -1,0 +1,6 @@
+Actual extracted C++ stamp predicate: 86,016 assertions PASS.
+Static per-head page/count bounds and all six guarded independent selector templates: PASS.
+First offline CUDA/core build and link: PASS.
+Final offline event ordering fix: fattn.cu + ggml-cuda.cu recompiled, both DLLs linked exit0. Inherited nonfatal LNK4098 on CUDA link.
+PE export names: CUDA prod10/candidate11, missing0, only intentional ggml_backend_cuda_htrc_loop_begin_eval added; llama prod306/candidate306 missing0. Production server-impl/common/exe exact SHA256. Patch applies cleanly.
+GPU/model/runtime execution: NONE (owner STOP).
