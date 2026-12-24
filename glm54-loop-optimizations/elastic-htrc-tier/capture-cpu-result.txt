@@ -1,0 +1,5 @@
+CPU compile/link PASS: two CUDA TUs, reused previously compiled KV cache object, last graph glue-only rebuild PASS.
+PASS expanded 4096-entry dirty journal and partial-leaf append/rollback/shrink contracts.
+PASS independent graph generations, backwards mutation, 22272 captured append tail cases.
+PASS static source contracts default epoch off, trace no sync in capture, captured stage scratch no resize.
+CPU PE exports: ggml-cuda prod10/candidate10 missing0; llama prod306/candidate306 missing0. Production server-impl/common bytes exact. No DLL loading/model/GPU runtime test.

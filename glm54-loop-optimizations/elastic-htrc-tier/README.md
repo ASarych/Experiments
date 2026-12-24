@@ -36,3 +36,5 @@ Native selected-page kernel reads K/V per selected leaf, not entire raw cache du
 2. Matched isolated candidate with same settings, independent baseline/journal/stage/both (diagnostics off for timings, separately sample trace and PCIe). Verify same prompt, token/logprob parity, DFlash reject/rollback, memory pressure, no OOM/host refusal. Quantify first-decode rebuild vs incremental, actual VMM host/device bytes, and stage selected/unique/overflow. Report actual bus bandwidth, not only estimates.
 3. Capture-safe path and P0 index reuse combined only after independent tier correctness; keep diagnostic flags off by default and do not change production until validated/approved.
 
+
+Capture-safe source/compile followup: see CAPTURE-SAFE.md and tier-capture-safe.patch (independent opt-in, no GPU validation).
