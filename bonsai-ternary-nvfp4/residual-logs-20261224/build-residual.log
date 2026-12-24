@@ -1,0 +1,91 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.10.0
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+ptxas info    : 0 bytes gmem
+residual_hw_bench.cu
+tmpxft_00002440_00000000-7_residual_hw_bench.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z16ptq_residual_mmaPKN59_GLOBAL__N__122bf028_21_ptq_residual_sm120_cu_8d1d7b35_82768PtqBlockEPKhS4_S4_S4_fPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z16ptq_residual_mmaPKN59_GLOBAL__N__122bf028_21_ptq_residual_sm120_cu_8d1d7b35_82768PtqBlockEPKhS4_S4_S4_fPfiii
+    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 0 barriers, 32 bytes cumulative stack size
+ptxas info    : Compile time = 0.000 ms
+ptq_residual_sm120.cu
+tmpxft_00002440_00000000-11_ptq_residual_sm120.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z17quantize_residualPKfPhS1_S1_S1_iif' for 'sm_120a'
+ptxas info    : Function properties for _Z17quantize_residualPKfPhS1_S1_S1_iif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 25 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+nvfp4_residual_quant.cu
+tmpxft_00002440_00000000-15_nvfp4_residual_quant.cudafe1.cpp
+ptq_decode_variants.cu(23): warning #177-D: variable "code" was declared but never referenced
+    unsigned code=0;
+             ^
+          detected during:
+            instantiation of "float dot<Mode>(const Block &, const float *) [with Mode=0]" at line 44
+            instantiation of "void matvec<Mode>(const Block *, const float *, float *, int, int, int) [with Mode=0]" at line 51
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z6matvecILi2EEvPK5BlockPKfPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z6matvecILi2EEvPK5BlockPKfPfiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+ptxas info    : Compiling entry function '_Z6matvecILi1EEvPK5BlockPKfPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z6matvecILi1EEvPK5BlockPKfPfiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+ptxas info    : Compiling entry function '_Z6matvecILi0EEvPK5BlockPKfPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z6matvecILi0EEvPK5BlockPKfPfiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+ptq_decode_variants.cu
+tmpxft_00002440_00000000-19_ptq_decode_variants.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z8swar_ptqPK5BlockPKfPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z8swar_ptqPK5BlockPKfPfiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+ptq_swar.cu
+tmpxft_00002440_00000000-23_ptq_swar.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z14quantize_nvfp4PKfPhS1_iif' for 'sm_120a'
+ptxas info    : Function properties for _Z14quantize_nvfp4PKfPhS1_iif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 25 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+nvfp4_quant.cu
+tmpxft_00002440_00000000-27_nvfp4_quant.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z11ptq_fp4_mmaPK8PtqBlockPKhS3_fPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z11ptq_fp4_mmaPK8PtqBlockPKhS3_fPfiii
+    32 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 0 barriers, 32 bytes cumulative stack size
+ptxas info    : Compile time = 0.000 ms
+ptq_fp4_sm120.cu
+tmpxft_00002440_00000000-31_ptq_fp4_sm120.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z12ptq_pipelinePK8PtqBlockPKhS3_fPfiii' for 'sm_120a'
+ptxas info    : Function properties for _Z12ptq_pipelinePK8PtqBlockPKhS3_fPfiii
+    112 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 0 barriers, 112 bytes cumulative stack size
+ptxas info    : Compile time = 0.000 ms
+ptq_pipeline_sm120.cu
+tmpxft_00002440_00000000-35_ptq_pipeline_sm120.cudafe1.cpp
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z12native_nvfp4PKhS0_S0_S0_Pfiiif' for 'sm_120a'
+ptxas info    : Function properties for _Z12native_nvfp4PKhS0_S0_S0_Pfiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 38 registers, used 0 barriers
+ptxas info    : Compile time = 0.000 ms
+native_nvfp4_sm120.cu
+tmpxft_00002440_00000000-39_native_nvfp4_sm120.cudafe1.cpp

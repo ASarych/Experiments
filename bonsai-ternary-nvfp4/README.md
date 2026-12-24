@@ -72,3 +72,8 @@ PTQ1_0 backend was both faster and more accurate on the tested fixtures.
 CPU tests do not exercise Tensor Cores. Hardware numerical parity, malformed activation markers, disassembly and timing are documented in the report. Broader full-model validation and device memory analysis are not established. Timing should use the same input/shape and separately report
 activation quantization, kernel-only CUDA-event timing after warm-up, host
 launch/guard overhead, and full end-to-end time. No speedup is claimed here.
+
+Further two-slice activation approximation was implemented and hardware-tested in
+[RESIDUAL_FP4_REPORT_20261224.md](RESIDUAL_FP4_REPORT_20261224.md): much lower
+numerical error than single FP4, but still slower and less accurate than the
+installed PTQ runtime; retain as reference only.
