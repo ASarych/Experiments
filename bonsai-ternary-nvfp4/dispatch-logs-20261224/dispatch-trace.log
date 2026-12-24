@@ -1,0 +1,18 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+TRACE M=5120 N=8 K=5120 5 warmed graph operations
+KERNEL count=5 mean_us=0.89560 regs=18 static_shared=0 dynamic_shared=0 _Z17quantize_mmq_q8_1IfL18mmq_q8_1_ds_layout0ELb0ELb0ELb0EEvPKT_PKiPvxxxxxiiiPKfS8_S8_ grid=8,10,1 block=128,1,1
+KERNEL count=5 mean_us=1.70220 regs=34 static_shared=32 dynamic_shared=0 _Z24mul_mat_q_stream_k_fixupIL9ggml_type143ELi8ELb0EL9ggml_prec30ELS0_0EEvPKiPK25ggml_cuda_mm_id_tile_specPN20ggml_cuda_float_typeIXT3_EE4typeEPf5uint3iiiSC_iSC_iSC_SC_ grid=70,4,1 block=32,4,1
+KERNEL count=5 mean_us=12.68460 regs=154 static_shared=0 dynamic_shared=40992 _Z9mul_mat_qIL9ggml_type143ELi8ELb0EL9ggml_prec30ELb0ELb0EL14mmq_iter_order0EEvPKcS4_PKiS6_PK25ggml_cuda_mm_id_tile_specPvPfPKf11ggml_glu_opfSD_SD_5uint3iiiiiSF_SF_iiiSF_SF_iiiSF_SF_S0_ grid=70,1,1 block=32,8,1
+RECORDS 15 dropped=0
+TRACE M=5120 N=32 K=5120 5 warmed graph operations
+KERNEL count=5 mean_us=1.13920 regs=18 static_shared=0 dynamic_shared=0 _Z17quantize_mmq_q8_1IfL18mmq_q8_1_ds_layout0ELb0ELb0ELb0EEvPKT_PKiPvxxxxxiiiPKfS8_S8_ grid=32,10,1 block=128,1,1
+KERNEL count=5 mean_us=2.77760 regs=46 static_shared=128 dynamic_shared=0 _Z24mul_mat_q_stream_k_fixupIL9ggml_type143ELi32ELb0EL9ggml_prec30ELS0_0EEvPKiPK25ggml_cuda_mm_id_tile_specPN20ggml_cuda_float_typeIXT3_EE4typeEPf5uint3iiiSC_iSC_iSC_SC_ grid=70,4,1 block=32,4,1
+KERNEL count=5 mean_us=18.47700 regs=217 static_shared=0 dynamic_shared=44160 _Z9mul_mat_qIL9ggml_type143ELi32ELb0EL9ggml_prec30ELb0ELb0EL14mmq_iter_order0EEvPKcS4_PKiS6_PK25ggml_cuda_mm_id_tile_specPvPfPKf11ggml_glu_opfSD_SD_5uint3iiiiiSF_SF_iiiSF_SF_iiiSF_SF_S0_ grid=70,1,1 block=32,8,1
+RECORDS 15 dropped=0
+TRACE M=5120 N=64 K=5120 5 warmed graph operations
+KERNEL count=5 mean_us=1.32480 regs=18 static_shared=0 dynamic_shared=0 _Z17quantize_mmq_q8_1IfL18mmq_q8_1_ds_layout0ELb0ELb0ELb0EEvPKT_PKiPvxxxxxiiiPKfS8_S8_ grid=64,10,1 block=128,1,1
+KERNEL count=5 mean_us=4.07040 regs=70 static_shared=256 dynamic_shared=0 _Z24mul_mat_q_stream_k_fixupIL9ggml_type143ELi64ELb0EL9ggml_prec30ELS0_0EEvPKiPK25ggml_cuda_mm_id_tile_specPN20ggml_cuda_float_typeIXT3_EE4typeEPf5uint3iiiSC_iSC_iSC_SC_ grid=70,4,1 block=32,4,1
+KERNEL count=5 mean_us=26.25280 regs=252 static_shared=0 dynamic_shared=48384 _Z9mul_mat_qIL9ggml_type143ELi64ELb0EL9ggml_prec30ELb0ELb0EL14mmq_iter_order0EEvPKcS4_PKiS6_PK25ggml_cuda_mm_id_tile_specPvPfPKf11ggml_glu_opfSD_SD_5uint3iiiiiSF_SF_iiiSF_SF_iiiSF_SF_S0_ grid=70,1,1 block=32,8,1
+RECORDS 15 dropped=0
+TRACE PASS
