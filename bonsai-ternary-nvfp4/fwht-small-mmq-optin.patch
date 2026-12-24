@@ -1,0 +1,21 @@
+diff --git a/ggml/src/ggml-cuda/fwht.cu b/ggml/src/ggml-cuda/fwht.cu
+--- a/ggml/src/ggml-cuda/fwht.cu
++++ b/ggml/src/ggml-cuda/fwht.cu
+@@ -427,7 +427,16 @@ bool ggml_cuda_fwht_quantize_mmq_d4(const void * x, ggml_type xt, const float * signs, int n, void * out,
+     const int64_t rows  = K / n * ncols;
+     const float   scale = 1 / sqrtf(n);
+     const int     n_blk = (int) (K / n);
+-    if (ggml_cuda_fwht_block_threads(n, rows) != FWHT_BLOCK_THREADS) {
++    const int preferred_threads = ggml_cuda_fwht_block_threads(n, rows);
++    // Experimental: allow the existing 256-thread fused D4 producer for the
++    // validated Bonsai narrow-MMQ shape WITHOUT overriding ordinary FWHT/MMVQ.
++    static const bool small_mmq_optin = [] {
++        const char * e = getenv("GGML_CUDA_FWHT_MMQ_SMALL");
++        return e && atoi(e) == 1;
++    }();
++    const bool eligible_small_mmq = small_mmq_optin && !glu_up &&
++        n == 1024 && K == 5120 && ncols >= 2 && ncols <= 8 && preferred_threads == 512;
++    if (preferred_threads != FWHT_BLOCK_THREADS && !eligible_small_mmq) {
+         return false;
+     }
+     const dim3 g((unsigned) rows, 1, 1), b(FWHT_BLOCK_THREADS, 1, 1);

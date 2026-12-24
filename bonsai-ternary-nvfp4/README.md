@@ -92,3 +92,7 @@ See [MMQLIKE_PTQ_REPORT_20261224.md](MMQLIKE_PTQ_REPORT_20261224.md). Real SM120
 
 ### Transient RAM2 MMA-native ternary layout
 [RAM2_MMA_REPORT_20261224.md](RAM2_MMA_REPORT_20261224.md): exact 2-bit+FP16 repack in host RAM only, lane-native coalesced compact GPU layout, no global expanded W. Actual GPU parity and 1.15–1.57x residual latency improvement over prior MMQ-like FP4, but still slower and less precise vs production. No GGUF changes.
+
+
+### Shared D4 Q8_1 + grouped row projections
+[GROUPED_Q8_REPORT_20261224.md](GROUPED_Q8_REPORT_20261224.md): actual production DLL, signed FWHT/LoRA graph. Prefill already shares Q8; N8 misses producer because FWHT chooses 512 threads. Existing diagnostic 256 override removes redundant preparation and a joined projection prototype removes one more MMQ launch, 5.74% pair-graph wall reduction together. CUDA Graph replay and output parity verified at N8. Narrow candidate patch default off; no production edits or full-model claim.
