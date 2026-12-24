@@ -1,0 +1,27 @@
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+MMQ-LIKE M=129 N=9 K=384 synthetic arbitrary FP16 scales
+TRANSFER PTQ+FP32_H2D bytes=24660 wall_ms=1.266 other_formats_H2D bytes=133848 wall_ms=0.248
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.45703125 nrmse=0.094831504 cos=0.995504204 bitdiff=3426
+ERR activation_residual max=0.053710938 nrmse=0.0086016984 cos=0.999963006 bitdiff=3310
+ERR output_single_vs_original_BF16 max=13.216377 nrmse=0.096216062 cos=0.995360530 bitdiff=1161
+ERR output_residual_vs_original_BF16 max=1.3522797 nrmse=0.0088146133 cos=0.999962679 bitdiff=1161
+ERR hardware_single_vs_cpu_sample max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR hardware_residual_vs_cpu_sample max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME single_quant_only reps=30 gpu_ms=0.003580 wall_ms=0.005557
+TIME residual_quant_only reps=30 gpu_ms=0.006071 wall_ms=0.008140
+TIME single_mma_only reps=30 gpu_ms=0.029004 wall_ms=0.030983
+TIME residual_fused_mma_only reps=30 gpu_ms=0.031284 wall_ms=0.033267
+TIME single_with_quant reps=30 gpu_ms=0.031922 wall_ms=0.033813
+TIME residual_fused_with_quant reps=30 gpu_ms=0.035881 wall_ms=0.037770
+ERR coop_single_vs_direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_single_vs_direct_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_single_CPU_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_CPU_split1 max=7.6293945e-06 nrmse=1.5594544e-08 cos=1.000000000 bitdiff=80
+ERR mmq_single_vs_direct_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split2 max=7.6293945e-06 nrmse=2.3985993e-08 cos=1.000000000 bitdiff=118
+ERR mmq_single_CPU_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_CPU_split2 max=7.6293945e-06 nrmse=2.6237101e-08 cos=1.000000000 bitdiff=94
+MMQ-LIKE PASS

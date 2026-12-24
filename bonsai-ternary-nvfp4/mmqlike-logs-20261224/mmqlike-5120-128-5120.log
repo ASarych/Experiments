@@ -1,0 +1,34 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+launch_mul_mat_q_impl: J128: using the ptq1_0 J=128 sm_90+ kernel
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+MMQ-LIKE M=5120 N=128 K=5120 synthetic arbitrary FP16 scales
+TRANSFER PTQ+FP32_H2D bytes=8355840 wall_ms=2.339 other_formats_H2D bytes=68485120 wall_ms=9.989
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.58691406 nrmse=0.095918362 cos=0.995400552 bitdiff=652854
+ERR activation_residual max=0.092773438 nrmse=0.0087634531 cos=0.999961602 bitdiff=628531
+ERR output_single_vs_original_BF16 max=48.963786 nrmse=0.096167966 cos=0.995381553 bitdiff=655360
+ERR output_residual_vs_original_BF16 max=4.7019806 nrmse=0.0091216887 cos=0.999958910 bitdiff=655359
+ERR hardware_single_vs_cpu_sample max=3.0517578e-05 nrmse=1.0360467e-07 cos=1.000000000 bitdiff=8
+ERR hardware_residual_vs_cpu_sample max=1.5258789e-05 nrmse=6.4279714e-08 cos=1.000000000 bitdiff=11
+TIME single_quant_only reps=30 gpu_ms=0.010868 wall_ms=0.012977
+TIME residual_quant_only reps=30 gpu_ms=0.014875 wall_ms=0.016817
+TIME single_mma_only reps=12 gpu_ms=1.641763 wall_ms=1.647608
+TIME residual_fused_mma_only reps=9 gpu_ms=1.812413 wall_ms=1.820433
+TIME single_with_quant reps=12 gpu_ms=1.810011 wall_ms=1.816825
+TIME residual_fused_with_quant reps=9 gpu_ms=1.934510 wall_ms=1.950511
+TIME ggml_production_PTQ1_0 reps=30 wall_ms=0.055597 (graph, activation preparation included)
+ERR ggml_vs_original_bf16 max=2.9784393 nrmse=0.0056540065 cos=0.999984506 bitdiff=655353
+ERR coop_single_vs_direct max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR coop_residual_vs_fused max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME coop_single_only reps=30 gpu_ms=0.125312 wall_ms=0.127563
+TIME coop_residual_only reps=30 gpu_ms=0.187637 wall_ms=0.189697
+TIME coop_single_with_quant reps=30 gpu_ms=0.134813 wall_ms=0.136827
+TIME coop_residual_with_quant reps=30 gpu_ms=0.200546 wall_ms=0.202647
+ERR mmq_single_vs_direct_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME mmq_single_only_split1 reps=30 gpu_ms=0.150743 wall_ms=0.152890
+TIME mmq_residual_only_split1 reps=30 gpu_ms=0.225833 wall_ms=0.227953
+TIME mmq_single_with_quant_split1 reps=30 gpu_ms=0.160217 wall_ms=0.162363
+TIME mmq_residual_with_quant_split1 reps=30 gpu_ms=0.238722 wall_ms=0.240810
+MMQ-LIKE PASS

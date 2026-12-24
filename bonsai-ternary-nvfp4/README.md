@@ -84,3 +84,7 @@ slower than the installed PTQ backend. It is opt-in research only.
 
 Actual installed runtime launch names, matched CUPTI/NCU counters and
 architectural causality are recorded in [PRODUCTION_DISPATCH_REPORT_20261224.md](PRODUCTION_DISPATCH_REPORT_20261224.md).
+
+
+### MMQ-like FP4 residual follow-up
+See [MMQLIKE_PTQ_REPORT_20261224.md](MMQLIKE_PTQ_REPORT_20261224.md). Real SM120a I128/K256/J8,32,64 SWAR/shared experiment, fixed split-K, full correctness and N8–512 timing. Negative adoption decision: still slower than actual production PTQ1_0 and higher synthetic matrix-output error. Experimental only.
