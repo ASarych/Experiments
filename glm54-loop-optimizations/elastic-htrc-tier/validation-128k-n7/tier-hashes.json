@@ -1,0 +1,27 @@
+[
+  {
+    "Algorithm": "SHA256",
+    "Hash": "BF3E6E0831E453E58B957EEEAB6C87B0D7B6BEC9380D22D823E27052E166C48B",
+    "Path": "D:\\GLM54-Loop-P0-20261224\\tier-capture\\bin\\llama-server.exe"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "E57692262FC7BBE2E9CF99F3ADCE1FC126DD9EF9AB684D7ECFE983AF4F0E15A1",
+    "Path": "D:\\GLM54-Loop-P0-20261224\\tier-capture\\bin\\llama-server-impl.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "A9CE578C4C00ACAF3AECFF8971CF993F44B8075BB644AA787057F128264051EB",
+    "Path": "D:\\GLM54-Loop-P0-20261224\\tier-capture\\bin\\llama-common.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "F4083FD585A3F45694B01518F20C7B699A5201A168807DA96286FB72D6056AFD",
+    "Path": "D:\\GLM54-Loop-P0-20261224\\tier-capture\\bin\\llama.dll"
+  },
+  {
+    "Algorithm": "SHA256",
+    "Hash": "ECA4890266D9037860DE80AC86CED58D53233FFD8B73A78F3962C2436B6C342D",
+    "Path": "D:\\GLM54-Loop-P0-20261224\\tier-capture\\bin\\ggml-cuda.dll"
+  }
+]

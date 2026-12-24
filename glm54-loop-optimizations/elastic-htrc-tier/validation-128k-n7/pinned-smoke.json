@@ -1,0 +1,39 @@
+{
+  "choices": [
+    {
+      "finish_reason": "length",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "reasoning_content": "The user asks for the sum of 2 and 3 and requests only the number as the answer.\n2 + 3 = 5.\nThe"
+      }
+    }
+  ],
+  "created": 1798114849,
+  "model": "bonsai-25-27b-256k",
+  "system_fingerprint": "b1-c45a9a0",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 64,
+    "total_tokens": 96,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    }
+  },
+  "id": "chatcmpl-UAOxPceIiV5m9GmDpPtkPYy4h1k2Dp1k",
+  "timings": {
+    "cache_n": 0,
+    "prompt_n": 64,
+    "prompt_ms": 949.968,
+    "prompt_per_token_ms": 14.84325,
+    "prompt_per_second": 67.37069038114969,
+    "predicted_n": 32,
+    "predicted_ms": 580.216,
+    "predicted_per_token_ms": 18.716645161290323,
+    "predicted_per_second": 53.42837839701077,
+    "draft_n": 54,
+    "draft_n_accepted": 23
+  }
+}
