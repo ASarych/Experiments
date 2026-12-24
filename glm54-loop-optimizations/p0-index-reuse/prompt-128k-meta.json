@@ -1,0 +1,15 @@
+{
+  "tokens": 128007,
+  "n_rows": 3367,
+  "locations": [
+    303,
+    1616,
+    2929
+  ],
+  "codes": [
+    "MARBLE-1936",
+    "VELVET-7162",
+    "ORCHID-4829"
+  ],
+  "sha256": "25062cbe265a5b04ba3cad8eb68b821f98a4da78ba72c20652809c4fda09e96d"
+}

@@ -1,0 +1,72 @@
+{
+  "actual_context_tokens": 128007,
+  "startup_dflash_cap": 15,
+  "production_exact_binary": false,
+  "arms": [
+    {
+      "mode": "baseline",
+      "tokens": 96,
+      "needle_hits": 3,
+      "needle_order": true,
+      "prefill_tps": 497.52434734487,
+      "decode_tps": 5.913995932042335,
+      "wall_seconds": 273.46266130000004,
+      "draft_proposed": 212,
+      "draft_accepted": 80,
+      "token_sha256": "5dfa161419aaef27ee08c6ed28a98177523edfe96a2afb2e259c71c883fbe877"
+    },
+    {
+      "mode": "baseline-eager",
+      "tokens": 96,
+      "needle_hits": 2,
+      "needle_order": false,
+      "prefill_tps": 508.02971671621333,
+      "decode_tps": 5.990077153454806,
+      "wall_seconds": 267.91915619999963,
+      "draft_proposed": 212,
+      "draft_accepted": 80,
+      "token_sha256": "4ff07039fd5767dd7c76d29871db0b9ba161e281bf4339b4f760faf0e235c3ca"
+    },
+    {
+      "mode": "reuse",
+      "tokens": 96,
+      "needle_hits": 2,
+      "needle_order": false,
+      "prefill_tps": 490.0723209180709,
+      "decode_tps": 6.726724753469077,
+      "wall_seconds": 275.41753549999885,
+      "draft_proposed": 182,
+      "draft_accepted": 82,
+      "token_sha256": "4ff07039fd5767dd7c76d29871db0b9ba161e281bf4339b4f760faf0e235c3ca"
+    }
+  ],
+  "matched_eager_gain_pct": 12.297798194292152,
+  "vs_native_candidate_gain_pct": 13.742465006161675,
+  "matched_token_parity": true,
+  "native_eager_token_parity": false,
+  "native_eager_prefix_diff": {
+    "common_token_prefix": 12,
+    "selected_logprob_abs_mean": 2.792646705529478e-05,
+    "selected_logprob_abs_max": 0.0002510962076485157
+  },
+  "eager_reuse_prefix_diff": {
+    "common_token_prefix": 96,
+    "selected_logprob_abs_mean": 0.000637097804425224,
+    "selected_logprob_abs_max": 0.03142428398132324
+  },
+  "recall_128k": {
+    "status": "ABORTED_BY_USER",
+    "prompt_tokens_at_stop": 124928,
+    "target_prompt_tokens": 128007,
+    "duration_before_stop_s": 254.96,
+    "decode_started": false
+  },
+  "stop_receipt": {
+    "benchmark_pid": 19292,
+    "engine_pid": 5812,
+    "handover_pid": 20540,
+    "gpu_free_mib": 14359,
+    "gpu_util_pct": 2,
+    "ports_18931_18932_listening": false
+  }
+}
