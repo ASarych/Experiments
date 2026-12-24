@@ -1,0 +1,42 @@
+{
+  "pinned/ggml-cuda.dll": {
+    "bytes": 59679232,
+    "sha256": "2ee656d7c5099dd2409a32d736ef7f6dfbbacd985417e463c8a86c472ee0d377"
+  },
+  "capture_candidate/ggml-cuda.dll": {
+    "bytes": 60105216,
+    "sha256": "eca4890266d9037860de80ac86ced58d53233ffd8b73a78f3962c2436b6c342d"
+  },
+  "pinned/llama.dll": {
+    "bytes": 4051456,
+    "sha256": "36745ce17dbe5c869c7301ce03077c50deca410351b01c4b2d03c12eead56926"
+  },
+  "capture_candidate/llama.dll": {
+    "bytes": 4051456,
+    "sha256": "f4083fd585a3f45694b01518f20c7b699a5201a168807da96286fb72d6056afd"
+  },
+  "pinned/llama-server-impl.dll": {
+    "bytes": 7671296,
+    "sha256": "e57692262fc7bbe2e9cf99f3adce1fc126dd9ef9ab684d7ecfe983af4f0e15a1"
+  },
+  "capture_candidate/llama-server-impl.dll": {
+    "bytes": 7671296,
+    "sha256": "e57692262fc7bbe2e9cf99f3adce1fc126dd9ef9ab684d7ecfe983af4f0e15a1"
+  },
+  "pinned/llama-common.dll": {
+    "bytes": 10042880,
+    "sha256": "a9ce578c4c00acaf3aecff8971cf993f44b8075bb644aa787057f128264051eb"
+  },
+  "capture_candidate/llama-common.dll": {
+    "bytes": 10042880,
+    "sha256": "a9ce578c4c00acaf3aecff8971cf993f44b8075bb644aa787057f128264051eb"
+  },
+  "pinned/llama-server.exe": {
+    "bytes": 10752,
+    "sha256": "bf3e6e0831e453e58b957eeeab6c87b0d7b6bec9380d22d823e27052e166c48b"
+  },
+  "capture_candidate/llama-server.exe": {
+    "bytes": 10752,
+    "sha256": "bf3e6e0831e453e58b957eeeab6c87b0d7b6bec9380d22d823e27052e166c48b"
+  }
+}

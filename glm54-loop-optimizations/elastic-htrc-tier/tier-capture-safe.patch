@@ -1,0 +1,359 @@
+--- a/ggml/src/ggml-cuda/elastic-kv-policy.h
++++ b/ggml/src/ggml-cuda/elastic-kv-policy.h
+@@ -10,20 +10,21 @@
+ 
+ struct dirty_journal {
+     uint64_t identity = 0;
+     uint64_t revision = 0;
+-    uint32_t dirty[64] = {};
++    static constexpr uint64_t history=4096;
++    uint32_t dirty[history] = {};
+ 
+     void note(uint32_t row) {
+-        dirty[++revision % 64] = row;
++        dirty[++revision % history] = row;
+     }
+ 
+     uint32_t changes(uint64_t & old_identity, uint64_t & old_revision) const {
+         uint32_t low = 0;
+-        if (old_identity == identity && old_revision <= revision && revision - old_revision <= 64) {
++        if (old_identity == identity && old_revision <= revision && revision - old_revision <= history) {
+             low = clean;
+             for (uint64_t i = old_revision; i < revision; ++i) {
+-                low = std::min(low, dirty[(i + 1) % 64]);
++                low = std::min(low, dirty[(i + 1) % history]);
+             }
+         }
+         old_identity = identity;
+         old_revision = revision;
+--- a/ggml/src/ggml-cuda/fattn-htrc.cuh
++++ b/ggml/src/ggml-cuda/fattn-htrc.cuh
+@@ -1517,17 +1517,21 @@
+ 
+     std::mutex mu;
+     std::unordered_map<const void *, LayerBoxCache> layers;
+     int tier_mode=0; // 0 original, 1 journal, 2 staging, 3 both
+-    bool tier_trace=false;
++    bool tier_trace=false,tier_capture_safe=false;
++    std::atomic<uint64_t> tier_epoch{1};
+     std::string tier_mode_file;
+     std::chrono::steady_clock::time_point tier_last_poll{};
+     uint64_t tier_ops=0,tier_full=0,tier_leaves=0,tier_possible=0,tier_stage_ops=0;
+     int32_t * stage_lists=nullptr,*stage_n=nullptr,*stage_map=nullptr,*stage_slots=nullptr,*stage_counts=nullptr;
+     char * stage_k=nullptr,*stage_v=nullptr;
+     int stage_cap=0,stage_np=0,stage_h=0,stage_q=0,stage_sel=0,stage_kb=0,stage_vb=0;
+     static int parse_tier_mode(const std::string & m) {
+         return m=="journal"?1:m=="stage"?2:m=="both"?3:0;
++    }
++    void invalidate() {
++        if(tier_mode||!tier_mode_file.empty()) tier_epoch.fetch_add(1,std::memory_order_acq_rel);
+     }
+     void poll_tier_mode() {
+         if(tier_mode_file.empty()) return;
+         const auto now=std::chrono::steady_clock::now();
+@@ -1537,37 +1541,51 @@
+         if(f>>s) {
+             const int next=parse_tier_mode(s);
+             if(next!=tier_mode) {
+                 tier_mode=next;
++                invalidate();
+                 for(auto & p:layers) p.second.dirty=true;
+                 ggml_cuda_htrc_dirty_flag().store(true,std::memory_order_release);
+                 std::fprintf(stderr,"[HTRC tier] mode=%d\n",tier_mode);
+             }
+         }
+     }
++    int graph_mode(uint64_t & epoch,int & maxq) {
++        std::call_once(init_once,[&]{init_env();});
++        maxq=max_q;
++        if(!enabled || (!tier_mode && tier_mode_file.empty())) { epoch=0;return 0; }
++        if(!tier_mode_file.empty()) { std::lock_guard<std::mutex> lk(mu);poll_tier_mode(); }
++        epoch=tier_epoch.load(std::memory_order_acquire);
++        return tier_capture_safe?tier_mode:0;
++    }
+     void release_stage() {
++        if(stage_k) invalidate();
+         auto freep=[](auto *&p){if(p){cudaFree(p);p=nullptr;}};
+         freep(stage_lists);freep(stage_n);freep(stage_map);freep(stage_slots);freep(stage_counts);
+         freep(stage_k);freep(stage_v);stage_cap=stage_np=stage_h=stage_q=stage_sel=stage_kb=stage_vb=0;
+     }
+-    bool ensure_stage(int np,int h,int q,int sel,int kb,int vb) {
+-        const int cap=std::min(np,sel*3); // bounded 3x selected mid/sink/recent
++    bool ensure_stage(int np,int h,int q,int sel,int kb,int vb,bool capturing) {
++        const int cap=sel*3; // fixed per model/profile: no resize as KV grows
+         if(stage_k && stage_cap==cap && stage_np>=np && stage_h==h && stage_q>=q &&
+                 stage_sel==sel && stage_kb==kb && stage_vb==vb) return true;
+-        if(stage_k) release_stage();
++        // A captured graph can retain scratch pointers. Never resize or free
++        // these buffers simply because another shape arrives; fallback instead.
++        if(stage_k || capturing) return false;
++        const int map_cap=std::max(np,8192);
+         const size_t kbytes=size_t(h)*cap*page_size*kb,vbytes=size_t(h)*cap*page_size*vb;
+         size_t free=0,total=0;
+         if(cudaMemGetInfo(&free,&total)!=cudaSuccess || kbytes+vbytes>64ull*1024*1024 ||
+                 free<kbytes+vbytes+(128ull<<20)) return false;
+         if(cudaMalloc(&stage_lists,size_t(q)*h*sel*sizeof(int32_t))!=cudaSuccess ||
+             cudaMalloc(&stage_n,size_t(q)*h*sizeof(int32_t))!=cudaSuccess ||
+-            cudaMalloc(&stage_map,size_t(h)*np*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_map,size_t(h)*map_cap*sizeof(int32_t))!=cudaSuccess ||
+             cudaMalloc(&stage_slots,size_t(h)*cap*sizeof(int32_t))!=cudaSuccess ||
+             cudaMalloc(&stage_counts,size_t(h)*sizeof(int32_t))!=cudaSuccess ||
+             cudaMalloc(&stage_k,kbytes)!=cudaSuccess || cudaMalloc(&stage_v,vbytes)!=cudaSuccess) {
+             cudaGetLastError();release_stage();return false;
+         }
+-        stage_cap=cap;stage_np=np;stage_h=h;stage_q=q;stage_sel=sel;stage_kb=kb;stage_vb=vb;
++        stage_cap=cap;stage_np=map_cap;stage_h=h;stage_q=q;stage_sel=sel;stage_kb=kb;stage_vb=vb;
++        invalidate();
+         return true;
+     }
+ 
+     // Shared scratch buffers
+@@ -1595,13 +1613,14 @@
+         enabled = e && (e[0] == '1' || e[0] == 'y' || e[0] == 'Y' || e[0] == 't' || e[0] == 'T');
+         if (!enabled) return;
+         if(const char *s=std::getenv("LLAMA_HTRC_ELASTIC_OPT")) tier_mode=parse_tier_mode(s);
+         if(const char *s=std::getenv("LLAMA_HTRC_ELASTIC_OPT_FILE")) tier_mode_file=s;
+-        if((tier_mode||!tier_mode_file.empty()) && !std::getenv("GGML_CUDA_DISABLE_GRAPHS")) {
+-            std::fprintf(stderr,"[HTRC tier] opt-in requires GGML_CUDA_DISABLE_GRAPHS=1 until capture-safe journal/staging is verified; falling back to baseline\n");
++        if(const char *v=std::getenv("LLAMA_HTRC_ELASTIC_CAPTURE_SAFE")) tier_capture_safe=std::strcmp(v,"1")==0;
++        if((tier_mode||!tier_mode_file.empty()) && !tier_capture_safe && !std::getenv("GGML_CUDA_DISABLE_GRAPHS")) {
++            std::fprintf(stderr,"[HTRC tier] use eager diagnostic or explicit experimental LLAMA_HTRC_ELASTIC_CAPTURE_SAFE=1; falling back to baseline\n");
+             tier_mode=0;tier_mode_file.clear();
+         }
+-        tier_trace=std::getenv("LLAMA_HTRC_ELASTIC_OPT_TRACE")!=nullptr;
++        if(const char *v=std::getenv("LLAMA_HTRC_ELASTIC_OPT_TRACE")) tier_trace=std::strcmp(v,"1")==0;
+ 
+         auto env_int = [](const char * name, int def, int lo, int hi) {
+             const char * s = std::getenv(name);
+             return (s && s[0]) ? std::max(lo, std::min(hi, std::atoi(s))) : def;
+@@ -1645,8 +1664,9 @@
+ 
+     void release_range(const void * base, size_t bytes) {
+         const auto start = reinterpret_cast<uintptr_t>(base);
+         std::lock_guard<std::mutex> lk(mu);
++        invalidate();
+         for (auto it = layers.begin(); it != layers.end();) {
+             const auto address = reinterpret_cast<uintptr_t>(it->first);
+             if (address >= start && address - start < bytes) {
+                 it->second.release();
+@@ -1714,9 +1734,9 @@
+             int n_pages,
+             int max_sel,
+             bool need_full_build,
+             bool journaled,
+-            int first_page,bool stage) {
++            int first_page,bool stage,bool capturing) {
+         const int kv_len  = static_cast<int>(K->ne[1]);
+         const int n_q     = static_cast<int>(Q->ne[1]);
+         const int n_head  = static_cast<int>(Q->ne[2]);
+         const int n_kv    = static_cast<int>(K->ne[2]);
+@@ -1840,9 +1860,9 @@
+             htrc_stage_gather<<<dim3(stage_cap,n_kv),256,0,st>>>(
+                 static_cast<const char *>(K->data),static_cast<const char *>(V->data),
+                 K->nb[1],K->nb[2],V->nb[1],V->nb[2],stage_kb,stage_vb,page_size,kv_len,
+                 stage_cap,stage_slots,stage_counts,stage_k,stage_v);
+-            if(tier_trace && (++tier_stage_ops)%64==1) {
++            if(tier_trace && !capturing && (++tier_stage_ops)%64==1) {
+                 std::vector<int32_t> union_n(n_kv), all_n(size_t(n_q)*n_kv);
+                 CUDA_CHECK(cudaMemcpyAsync(union_n.data(),stage_counts,n_kv*sizeof(int32_t),cudaMemcpyDeviceToHost,st));
+                 CUDA_CHECK(cudaMemcpyAsync(all_n.data(),stage_n,all_n.size()*sizeof(int32_t),cudaMemcpyDeviceToHost,st));
+                 CUDA_CHECK(cudaStreamSynchronize(st));
+@@ -1870,9 +1890,11 @@
+         if(cudaStreamIsCapturing(st,&cap)!=cudaSuccess || cap!=cudaStreamCaptureStatusNone) return false;
+         std::lock_guard<std::mutex> lk(mu);
+         auto & lc=layers[K->data];uint64_t id=lc.identity,rev=lc.revision;uint32_t row=0;
+         if(!ggml_cuda_elastic_changes(K,id,rev,row)) return false;
++        const auto * old_boxes=lc.d_kmin;
+         if(!lc.ensure(n_pages,n_kv,D,id==lc.identity,st)) return false;
++        if(old_boxes!=lc.d_kmin) invalidate();
+         const bool full=lc.dirty || id!=lc.identity || row==0;
+         const int first=full?0:ggml_elastic_kv::first_changed_page(lc.last_kv_len,kv_len,row,page_size);
+         const int n_macro=(n_pages+kMacroFactor-1)/kMacroFactor;
+         const bool macros=n_pages>macro_k*kMacroFactor+sink_pages+recent_pages;
+@@ -1974,15 +1996,19 @@
+         auto revision = lc.revision;
+         uint32_t first_row = 0;
+         const bool journaled = (tier_mode&1) && ggml_cuda_elastic_changes(K, identity, revision, first_row);
+         if (!capturing) {
++            const auto * old_boxes=lc.d_kmin;
++            const auto * old_scores=d_scores;
+             if (!lc.ensure(n_pages, static_cast<int>(K->ne[2]), D,
+                            journaled && identity == lc.identity, st)) return false;
+             if (!ensure_scratch(n_pages, static_cast<int>(Q->ne[2]), static_cast<int>(K->ne[2]), D, max_sel, macro_k)) return false;
++            if(old_boxes!=lc.d_kmin || old_scores!=d_scores) invalidate();
+         } else {
+             if (!lc.d_kmin || n_pages > lc.cap_pages || !d_last_valid_page || n_pages > sc_cap_pages ||
+                     lc.dirty || lc.last_kv_len != kv_len || (journaled && identity != lc.identity)) {
+                 ggml_cuda_htrc_dirty_flag().store(true, std::memory_order_release);
++                invalidate();
+                 return false;
+             }
+         }
+ 
+@@ -2018,13 +2044,14 @@
+         uint64_t gpu_bytes=0,host_bytes=0,gran=0;
+         const bool backing=((tier_mode&2)||tier_trace) && ggml_cuda_elastic_backing_stats(K,gpu_bytes,host_bytes,gran);
+         const int kb=static_cast<int>(ggml_row_size(K->type,D));
+         const int vb=static_cast<int>(ggml_row_size(V->type,D));
+-        const bool stage=(tier_mode&2) && !capturing && n_q>1 && backing && host_bytes>0 &&
+-            K->buffer==V->buffer && kb%4==0 && vb%4==0 &&
++        const bool stage=(tier_mode&2) && (!capturing||tier_capture_safe) && n_q>1 && backing && host_bytes>0 &&
++            K->buffer==V->buffer && K->ne[0]==D && V->ne[0]==D && K->ne[1]==V->ne[1] && K->ne[2]==V->ne[2] &&
++            kb%4==0 && vb%4==0 &&
+             reinterpret_cast<uintptr_t>(K->data)%4==0 && reinterpret_cast<uintptr_t>(V->data)%4==0 &&
+             K->nb[1]%4==0 && K->nb[2]%4==0 && V->nb[1]%4==0 && V->nb[2]%4==0 &&
+-            ensure_stage(n_pages,static_cast<int>(K->ne[2]),max_q,max_sel,kb,vb);
++            ensure_stage(n_pages,static_cast<int>(K->ne[2]),max_q,max_sel,kb,vb,capturing);
+         if(tier_trace) {
+         ++tier_ops;
+         if(need_full_build) ++tier_full;
+         const int touched=need_full_build?n_pages:dispatch_journaled?std::max(0,n_pages-first_page):2;
+@@ -2039,15 +2066,15 @@
+         auto run_type = [&](auto d_tag, auto gqa_tag) -> bool {
+             constexpr int DD = decltype(d_tag)::value;
+             constexpr int GG = decltype(gqa_tag)::value;
+             if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage, capturing);
+             } else if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage, capturing);
+             } else if (K->type == GGML_TYPE_Q4_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage, capturing);
+             } else {
+-                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
++                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage, capturing);
+             }
+         };
+ 
+         if (D == 256) {
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -22,8 +22,17 @@
+ }
+ 
+ void ggml_cuda_htrc_mark_dirty() {
+     ggml_cuda_htrc_dirty_flag().store(true, std::memory_order_release);
++}
++
++void ggml_cuda_htrc_tier_invalidate(int device) {
++    auto & m=ggml_htrc::manager(device);
++    std::call_once(m.init_once,[&]{m.init_env();});
++    m.invalidate();
++}
++int ggml_cuda_htrc_tier_graph_mode(int device,uint64_t & epoch,int & maxq) {
++    return ggml_htrc::manager(device).graph_mode(epoch,maxq);
+ }
+ 
+ void ggml_cuda_htrc_release_kv(int device, const void * base, size_t bytes) {
+     ggml_htrc::manager(device).release_range(base, bytes);
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1630,8 +1630,11 @@
+ 
+     return &ggml_backend_cuda_buffer_types[device];
+ }
+ 
++void ggml_cuda_htrc_tier_invalidate(int device);
++int ggml_cuda_htrc_tier_graph_mode(int device,uint64_t & epoch,int & maxq);
++
+ // Reserve stable device addresses for the full logical KV tensors. No physical
+ // allocation is made here: only elastic_ensure may back ranges.
+ static ggml_backend_buffer_t ggml_backend_cuda_elastic_alloc(ggml_backend_buffer_type_t buft, size_t size) {
+ #if defined(GGML_USE_VMM) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+@@ -1820,8 +1823,9 @@
+     }
+     GGML_LOG_INFO("%s: KV backing %.1f MiB of %.1f MiB virtual, requested rows=%zu\n",
+                   __func__, after*m.gran/1048576.0, m.bytes/1048576.0, rows);
+     ggml_cuda_htrc_mark_dirty();
++    ggml_cuda_htrc_tier_invalidate(ctx->device); // VMM backing generation changes
+     return true;
+ #else
+     GGML_UNUSED(buffer); GGML_UNUSED(tensors); GGML_UNUSED(rows);
+     return false;
+@@ -1829,11 +1833,19 @@
+ }
+ 
+ static void ggml_backend_cuda_elastic_changed(ggml_backend_buffer_t buffer, uint32_t first_row) {
+ #if defined(GGML_USE_VMM) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+-    auto & m = *static_cast<ggml_backend_cuda_buffer_context *>(buffer->context)->elastic;
++    auto * ctx=static_cast<ggml_backend_cuda_buffer_context *>(buffer->context);
++    auto & m=*ctx->elastic;
+     std::lock_guard<std::mutex> lock(m.journal_mu);
+     m.journal.note(first_row);
++    // Captured tail maintenance covers two leaves. Any backwards mutation
++    // relative to the prior write start is conservatively invalidated (normal
++    // speculative tail removal is at/after that start). Clear/remap always
++    // invalidates every relevant backend graph.
++    if(first_row==0 || first_row<m.max_seen_row) {
++        ggml_cuda_htrc_tier_invalidate(ctx->device);
++    }
+     if (first_row == 0 || first_row + 128u < m.max_seen_row) {
+         m.max_seen_row = first_row;
+         ggml_cuda_htrc_mark_dirty();
+     } else if (first_row > m.max_seen_row) {
+@@ -6781,19 +6793,61 @@
+     bool cuda_graph_update_required = false;
+     const void * graph_key = nullptr;
+ 
+ #ifdef USE_CUDA_GRAPH
++    uint64_t tier_epoch=0;
++    int tier_maxq=16;
++    const int tier_mode=ggml_cuda_htrc_tier_graph_mode(cuda_ctx->device,tier_epoch,tier_maxq);
++    // Two tail leaves are enough for an append of at most one page. If a
++    // non-production setting uses a larger Q width, keep that HTRC split eager.
++    if(tier_mode&1) {
++        const char *page_env=std::getenv("LLAMA_HTRC_PAGE");
++        const int tier_page=page_env&&page_env[0]?std::max(16,std::min(128,std::atoi(page_env))):32;
++        tier_maxq=std::min(tier_maxq,tier_page);
++    }
++    bool tier_prefill=false;
++    if(tier_mode&1) {
++        // Summary maintenance follows actual K writes while dense prefill
++        // remains native. Do not capture/replay the attention subgraph whose
++        // graph has >max_q target-eligible rows; other subgraphs may capture.
++        for(int i=0;i<cgraph->n_nodes;++i) {
++            const auto * node=cgraph->nodes[i];
++            if(node->op==GGML_OP_FLASH_ATTN_EXT && node->src[0] && node->src[1] &&
++                node->src[0]->ne[1]>tier_maxq &&
++                ggml_cuda_is_elastic_kv(node->src[1]->buffer,cuda_ctx->device)) {
++                tier_prefill=true;break;
++            }
++        }
++    }
+     graph_key = ggml_cuda_graph_get_key(cgraph);
+ 
+     ggml_cuda_graph_set_enabled(cuda_ctx, graph_key);
+ 
+     ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
+-    if (graph->is_enabled()) {
++    bool tier_changed=false;
++    if(tier_epoch) {
++        // Do not add fields to the shared CUDA graph context ABI: per-instance
++        // generation table is local to this TU. Bounded and fail-closed.
++        static std::mutex tier_epoch_mu;
++        static std::unordered_map<const void *,uint64_t> tier_seen;
++        std::lock_guard<std::mutex> lock(tier_epoch_mu);
++        if(tier_seen.size()>4096) tier_seen.clear();
++        uint64_t & seen=tier_seen[graph];
++        tier_changed=seen!=tier_epoch;
++        seen=tier_epoch;
++        // Even an incompatible or explicitly eager graph must lose the old
++        // warmed state; otherwise it might later replay stale internal pointers.
++        if(tier_changed) graph->warmup_complete=false;
++    }
++    if (graph->is_enabled() && !tier_prefill) {
+         // graph->uid is set only for a compatible graph (see ggml_cuda_graph_update_required), so a reused graph needs no new check
+         const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
+         const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
+         if (graph_compatible) {
+-            const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph) || ggml_cuda_htrc_consume_dirty();
++            // Evaluate existing graph properties even when the independent
++            // tier generation changes; do not short circuit its bookkeeping.
++            const bool props=ggml_cuda_graph_update_required(cuda_ctx,cgraph);
++            const bool properties_changed=props || ggml_cuda_htrc_consume_dirty() || tier_changed;
+ 
+             if (!graph->warmup_complete) {
+                 // Warmup: need at least 2 calls with no property change on the 2nd call
+                 if (!properties_changed) {
