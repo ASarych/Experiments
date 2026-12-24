@@ -1,0 +1,3 @@
+PASS 130164 exact raw K/V row address comparisons, Q=1/4/8/16, cap overflow, partial leaf, original mask row
+PASS dirty journal and partial-leaf append/rollback/shrink contracts
+COMPILE fattn.cu, ggml-cuda.cu, llama-kv-cache.cpp; LINK ggml-cuda 0, llama 0. CPU-only; no model/GPU launch.

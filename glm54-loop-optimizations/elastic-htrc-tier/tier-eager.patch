@@ -1,0 +1,619 @@
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -531,8 +531,14 @@
+     const auto & [ctx, buf] = ctxs_bufs.bufs.front();
+     return elastic_ensure(buf.get(), ctx.get(), backed);
+ }
+ 
++static bool htrc_elastic_journal_armed() {
++    const char * mode=std::getenv("LLAMA_HTRC_ELASTIC_OPT");
++    return (mode && (!std::strcmp(mode,"journal") || !std::strcmp(mode,"both"))) ||
++           std::getenv("LLAMA_HTRC_ELASTIC_OPT_FILE")!=nullptr;
++}
++
+ bool llama_kv_cache::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return true;
+@@ -548,8 +554,9 @@
+     if (p1 < 0) {
+         p1 = std::numeric_limits<llama_pos>::max();
+     }
+ 
++    uint32_t dirty_row=UINT32_MAX;
+     if (seq_id >= 0) {
+         auto & cells = v_cells[seq_to_stream[seq_id]];
+         auto & head  = v_heads[seq_to_stream[seq_id]];
+ 
+@@ -560,12 +567,11 @@
+             if (!cells.pos_in(i, p0, p1)) {
+                 continue;
+             }
+ 
+-            if (cells.seq_has(i, seq_id) && cells.seq_rm(i, seq_id)) {
+-                if (new_head == cells.size()) {
+-                    new_head = i;
+-                }
++            if (cells.seq_has(i, seq_id)) {
++                dirty_row=std::min(dirty_row,i);
++                if (cells.seq_rm(i,seq_id) && new_head==cells.size()) new_head=i;
+             }
+         }
+ 
+         // If we freed up a slot, set head to it so searching can start there.
+@@ -585,9 +591,9 @@
+                     continue;
+                 }
+ 
+                 cells.rm(i);
+-
++                dirty_row=std::min(dirty_row,i);
+                 if (new_head == cells.size()) {
+                     new_head = i;
+                 }
+             }
+@@ -599,8 +605,9 @@
+         }
+     }
+ 
+     kpos_refresh();
++    if(dirty_row!=UINT32_MAX && htrc_elastic_journal_armed()) elastic_mark_changed(dirty_row);
+ 
+     return true;
+ }
+ 
+@@ -644,8 +651,9 @@
+             }
+         }
+ 
+         kpos_refresh();
++        if(htrc_elastic_journal_armed()) elastic_mark_changed(0); // arbitrary visibility mutation
+ 
+         return;
+     }
+ 
+@@ -693,8 +701,9 @@
+ 
+     v_heads[s1] = v_heads[s0];
+ 
+     kpos_refresh();
++    if(htrc_elastic_journal_armed()) elastic_mark_changed(0);
+ 
+     //for (uint32_t s = 0; s < n_stream; ++s) {
+     //    LLAMA_LOG_WARN("%s: seq %d: min = %d, max = %d\n", __func__, s, v_cells[s].seq_pos_min(s), v_cells[s].seq_pos_max(s));
+     //}
+@@ -726,8 +735,9 @@
+         head = new_head;
+     }
+ 
+     kpos_refresh();
++    if(htrc_elastic_journal_armed()) elastic_mark_changed(new_head!=cells.size()?new_head:0);
+ }
+ 
+ void llama_kv_cache::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, llama_pos shift) {
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+@@ -778,8 +788,9 @@
+     // Otherwise we just start the next search from the beginning.
+     head = new_head != cells.size() ? new_head : 0;
+ 
+     kpos_refresh();
++    if(htrc_elastic_journal_armed()) elastic_mark_changed(0); // RoPE shift / row-position semantics
+ }
+ 
+ void llama_kv_cache::seq_div(llama_seq_id seq_id, llama_pos p0, llama_pos p1, int d) {
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+@@ -819,8 +830,9 @@
+         }
+     }
+ 
+     kpos_refresh();
++    if(htrc_elastic_journal_armed()) elastic_mark_changed(0); // positional remap
+ }
+ 
+ llama_pos llama_kv_cache::seq_pos_min(llama_seq_id seq_id) const {
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+--- a/ggml/src/ggml-cuda/elastic-kv-policy.h
++++ b/ggml/src/ggml-cuda/elastic-kv-policy.h
+@@ -36,8 +36,13 @@
+     uint32_t start = std::min(changed, new_count);
+     if (old_count != new_count) {
+         start = std::min(start, std::min(old_count, new_count));
+     }
++    // A shrink into a partially covered leaf invalidates that leaf, even
++    // when changed==new_count. Its old bounds may include removed rows.
++    if (old_count > new_count && new_count % page_size != 0) {
++        return std::min(start/page_size, new_count/page_size);
++    }
+     return start == new_count ? (new_count + page_size - 1) / page_size : start / page_size;
+ }
+ 
+ } // namespace ggml_elastic_kv
+--- a/ggml/src/ggml-cuda/fattn-htrc.cuh
++++ b/ggml/src/ggml-cuda/fattn-htrc.cuh
+@@ -12,18 +12,21 @@
+ #include <cstring>
+ #include <mutex>
+ #include <type_traits>
+ #include <unordered_map>
+-
+-// Global dirty flag defined in fattn.cu and consumed in ggml-cuda.cu so one eager
+-// decode step rebuilds HTRC page bounds after prefill before CUDA graph capture.
++#include <chrono>
++#include <fstream>
++#include <string>
++#include <vector>
++#include "elastic-kv-policy.h"
++
++// The historical local header used a stub here, so the real VMM journal
++// could never reach HTRC. Keep baseline behavior unless the independent
++// tier experiment explicitly enables journal maintenance.
+ std::atomic<bool> & ggml_cuda_htrc_dirty_flag();
+-static inline bool ggml_cuda_elastic_changes(const ggml_tensor *, uint64_t &, uint64_t &, uint32_t &) {
+-    return false;
+-}
+-namespace ggml_elastic_kv {
+-static inline int first_changed_page(int, int, uint32_t, int) { return 0; }
+-}
++bool ggml_cuda_elastic_changes(const ggml_tensor *, uint64_t &, uint64_t &, uint32_t &);
++bool ggml_cuda_elastic_backing_stats(const ggml_tensor *, uint64_t &, uint64_t &, uint64_t &);
++bool ggml_cuda_is_elastic_kv(ggml_backend_buffer_t,int);
+ 
+ namespace ggml_htrc {
+ 
+ static constexpr int kHtrcSplits    = 64;
+@@ -1039,9 +1042,9 @@
+ 
+ // Kernel 3: Block-sparse Split-K attention sharing EVERY K and V load across all GQA Q-heads in one warp,
+ // using ggml's DP4A vec_dot_KQ + batched 32-token softmax + vectorized dequantize_V / half2 VKQ!
+ // Grid: (n_kv, n_splits=32), Block: dim3(32, 4) = 128 threads (4 warps). Zero __syncthreads() in inner loop!
+-template <int D, int GQA, ggml_type TYPE_K, ggml_type TYPE_V>
++template <int D, int GQA, ggml_type TYPE_K, ggml_type TYPE_V, bool STAGED=false>
+ __global__ void __launch_bounds__(128) k_ggml_htrc_attn_splitk(
+         const char * __restrict__ Q_ptr,
+         const char * __restrict__ K_ptr,
+         const char * __restrict__ V_ptr,
+@@ -1061,9 +1064,11 @@
+         const int32_t * __restrict__ d_n_sel,
+         float * __restrict__ d_part_m,
+         float * __restrict__ d_part_l,
+         float * __restrict__ d_part_o,
+-        int n_splits) {
++        int n_splits,
++        const int32_t * stage_map,const char * stage_k,const char * stage_v,
++        int stage_npages,int stage_cap,int stage_kb,int stage_vb) {
+     const int kh = blockIdx.x;
+     const int sp = blockIdx.y;
+     if (kh >= n_kv || sp >= n_splits) return;
+ 
+@@ -1138,8 +1143,12 @@
+     for (int pi = p_beg + warp; pi < p_end; pi += 4) {
+         const int pg    = sel_pages[pi];
+         const int k_beg = pg * page_size;
+         const int k_end = min(k_beg + page_size, kv_len);
++        int slot=-1;
++        if constexpr(STAGED) slot=stage_map[size_t(kh)*stage_npages+pg];
++        const char * packed_k=slot>=0?stage_k+(size_t(kh)*stage_cap+slot)*page_size*stage_kb:nullptr;
++        const char * packed_v=slot>=0?stage_v+(size_t(kh)*stage_cap+slot)*page_size*stage_vb:nullptr;
+ 
+         for (int kb = k_beg; kb < k_end; kb += 32) {
+             const int tc = min(32, k_end - kb);
+             float KQ_reg[GQA];
+@@ -1158,9 +1167,10 @@
+                     mv = __half2float(mask_h[kp]);
+                     if (mv < -1e4f) continue;
+                 }
+ 
+-                const char * krow = k_head + static_cast<size_t>(kp) * nb11;
++                const char * krow=k_head+size_t(kp)*nb11;
++                if constexpr(STAGED) { if(packed_k) krow=packed_k+size_t(kp-k_beg)*stage_kb; }
+                 float dots[GQA];
+ #pragma unroll
+                 for (int r = 0; r < GQA; ++r) dots[r] = 0.0f;
+ 
+@@ -1249,9 +1259,10 @@
+             __syncwarp();
+ 
+             // Pass 2: Load each V row ONCE and accumulate into all GQA Q-heads!
+             for (int k0 = 0; k0 < tc; ++k0) {
+-                const char * vrow = v_head + static_cast<size_t>(kb + k0) * nb21;
++                const char * vrow=v_head+size_t(kb+k0)*nb21;
++                if constexpr(STAGED) { if(packed_v) vrow=packed_v+size_t(kb+k0-k_beg)*stage_vb; }
+                 half2 KQ_k[GQA];
+ #pragma unroll
+                 for (int r = 0; r < GQA; ++r) {
+                     KQ_k[r] = __half2half2(sh_KQ[warp][r][k0]);
+@@ -1448,8 +1459,49 @@
+         return true;
+     }
+ };
+ 
++__global__ void htrc_stage_mark(const int32_t * all_ids,const int32_t * all_n,int n_q,int n_kv,int max_sel,int n_pages,int32_t * map) {
++    const int h=blockIdx.x, q=blockIdx.y;
++    const int n=all_n[q*n_kv+h];
++    const int32_t * list=all_ids+(size_t(q)*n_kv+h)*max_sel;
++    for(int i=threadIdx.x;i<n;i+=blockDim.x) {
++        const int p=list[i];
++        if(p>=0 && p<n_pages) atomicExch(&map[size_t(h)*n_pages+p],0);
++    }
++}
++__global__ void htrc_stage_compact(int32_t * map,int n_pages,int cap,int32_t * slots,int32_t * counts) {
++    const int h=blockIdx.x;
++    int32_t * row=map+size_t(h)*n_pages;
++    for(int p=threadIdx.x;p<n_pages;p+=blockDim.x) {
++        if(row[p]==0) {
++            const int slot=atomicAdd(&counts[h],1);
++            if(slot<cap) { row[p]=slot;slots[size_t(h)*cap+slot]=p; }
++            else row[p]=-1;
++        }
++    }
++}
++__global__ void htrc_stage_gather(
++        const char * K,const char * V,size_t krow,size_t khead,size_t vrow,size_t vhead,
++        int kb,int vb,int page,int kv_len,int cap,
++        const int32_t * slots,const int32_t * counts,char * sk,char * sv) {
++    const int slot=blockIdx.x,h=blockIdx.y;
++    if(slot>=min(cap,counts[h])) return;
++    const int pg=slots[size_t(h)*cap+slot], start=pg*page;
++    const int rows=max(0,min(page,kv_len-start));
++    uint32_t * ko=reinterpret_cast<uint32_t *>(sk+(size_t(h)*cap+slot)*page*kb);
++    uint32_t * vo=reinterpret_cast<uint32_t *>(sv+(size_t(h)*cap+slot)*page*vb);
++    const int kw=kb/4,vw=vb/4;
++    for(int i=threadIdx.x;i<rows*kw;i+=blockDim.x) {
++        const int row=i/kw,word=i%kw;
++        ko[i]=reinterpret_cast<const uint32_t *>(K+size_t(h)*khead+size_t(start+row)*krow)[word];
++    }
++    for(int i=threadIdx.x;i<rows*vw;i+=blockDim.x) {
++        const int row=i/vw,word=i%vw;
++        vo[i]=reinterpret_cast<const uint32_t *>(V+size_t(h)*vhead+size_t(start+row)*vrow)[word];
++    }
++}
++
+ struct HtrcManager {
+     bool  enabled     = false;
+     std::once_flag init_once;
+     int   page_size   = 32;
+@@ -1464,8 +1516,60 @@
+     bool  banner_printed = false;
+ 
+     std::mutex mu;
+     std::unordered_map<const void *, LayerBoxCache> layers;
++    int tier_mode=0; // 0 original, 1 journal, 2 staging, 3 both
++    bool tier_trace=false;
++    std::string tier_mode_file;
++    std::chrono::steady_clock::time_point tier_last_poll{};
++    uint64_t tier_ops=0,tier_full=0,tier_leaves=0,tier_possible=0,tier_stage_ops=0;
++    int32_t * stage_lists=nullptr,*stage_n=nullptr,*stage_map=nullptr,*stage_slots=nullptr,*stage_counts=nullptr;
++    char * stage_k=nullptr,*stage_v=nullptr;
++    int stage_cap=0,stage_np=0,stage_h=0,stage_q=0,stage_sel=0,stage_kb=0,stage_vb=0;
++    static int parse_tier_mode(const std::string & m) {
++        return m=="journal"?1:m=="stage"?2:m=="both"?3:0;
++    }
++    void poll_tier_mode() {
++        if(tier_mode_file.empty()) return;
++        const auto now=std::chrono::steady_clock::now();
++        if(now-tier_last_poll<std::chrono::milliseconds(100)) return;
++        tier_last_poll=now;
++        std::ifstream f(tier_mode_file);std::string s;
++        if(f>>s) {
++            const int next=parse_tier_mode(s);
++            if(next!=tier_mode) {
++                tier_mode=next;
++                for(auto & p:layers) p.second.dirty=true;
++                ggml_cuda_htrc_dirty_flag().store(true,std::memory_order_release);
++                std::fprintf(stderr,"[HTRC tier] mode=%d\n",tier_mode);
++            }
++        }
++    }
++    void release_stage() {
++        auto freep=[](auto *&p){if(p){cudaFree(p);p=nullptr;}};
++        freep(stage_lists);freep(stage_n);freep(stage_map);freep(stage_slots);freep(stage_counts);
++        freep(stage_k);freep(stage_v);stage_cap=stage_np=stage_h=stage_q=stage_sel=stage_kb=stage_vb=0;
++    }
++    bool ensure_stage(int np,int h,int q,int sel,int kb,int vb) {
++        const int cap=std::min(np,sel*3); // bounded 3x selected mid/sink/recent
++        if(stage_k && stage_cap==cap && stage_np>=np && stage_h==h && stage_q>=q &&
++                stage_sel==sel && stage_kb==kb && stage_vb==vb) return true;
++        if(stage_k) release_stage();
++        const size_t kbytes=size_t(h)*cap*page_size*kb,vbytes=size_t(h)*cap*page_size*vb;
++        size_t free=0,total=0;
++        if(cudaMemGetInfo(&free,&total)!=cudaSuccess || kbytes+vbytes>64ull*1024*1024 ||
++                free<kbytes+vbytes+(128ull<<20)) return false;
++        if(cudaMalloc(&stage_lists,size_t(q)*h*sel*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_n,size_t(q)*h*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_map,size_t(h)*np*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_slots,size_t(h)*cap*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_counts,size_t(h)*sizeof(int32_t))!=cudaSuccess ||
++            cudaMalloc(&stage_k,kbytes)!=cudaSuccess || cudaMalloc(&stage_v,vbytes)!=cudaSuccess) {
++            cudaGetLastError();release_stage();return false;
++        }
++        stage_cap=cap;stage_np=np;stage_h=h;stage_q=q;stage_sel=sel;stage_kb=kb;stage_vb=vb;
++        return true;
++    }
+ 
+     // Shared scratch buffers
+     int32_t * d_last_valid_page = nullptr;
+     float *   d_scores          = nullptr; // 1-level leaf scores or macro scores
+@@ -1489,8 +1593,15 @@
+     void init_env() {
+         const char * e = std::getenv("LLAMA_HTRC");
+         enabled = e && (e[0] == '1' || e[0] == 'y' || e[0] == 'Y' || e[0] == 't' || e[0] == 'T');
+         if (!enabled) return;
++        if(const char *s=std::getenv("LLAMA_HTRC_ELASTIC_OPT")) tier_mode=parse_tier_mode(s);
++        if(const char *s=std::getenv("LLAMA_HTRC_ELASTIC_OPT_FILE")) tier_mode_file=s;
++        if((tier_mode||!tier_mode_file.empty()) && !std::getenv("GGML_CUDA_DISABLE_GRAPHS")) {
++            std::fprintf(stderr,"[HTRC tier] opt-in requires GGML_CUDA_DISABLE_GRAPHS=1 until capture-safe journal/staging is verified; falling back to baseline\n");
++            tier_mode=0;tier_mode_file.clear();
++        }
++        tier_trace=std::getenv("LLAMA_HTRC_ELASTIC_OPT_TRACE")!=nullptr;
+ 
+         auto env_int = [](const char * name, int def, int lo, int hi) {
+             const char * s = std::getenv(name);
+             return (s && s[0]) ? std::max(lo, std::min(hi, std::atoi(s))) : def;
+@@ -1545,8 +1656,9 @@
+             }
+         }
+         if (layers.empty()) {
+             release_scratch();
++            release_stage();
+         }
+     }
+ 
+     bool ensure_scratch(int need_pages, int n_head, int n_kv, int D, int max_sel, int mk) {
+@@ -1602,9 +1714,9 @@
+             int n_pages,
+             int max_sel,
+             bool need_full_build,
+             bool journaled,
+-            int first_page) {
++            int first_page,bool stage) {
+         const int kv_len  = static_cast<int>(K->ne[1]);
+         const int n_q     = static_cast<int>(Q->ne[1]);
+         const int n_head  = static_cast<int>(Q->ne[2]);
+         const int n_kv    = static_cast<int>(K->ne[2]);
+@@ -1652,9 +1764,26 @@
+         }
+         lc.macros_ready = use_two_level;
+ 
+         const int active_splits = splits;
++        auto attend = [&](int q,const int32_t * chosen,const int32_t * count,bool packed) {
++            const char * Q_q=static_cast<const char *>(Q->data)+size_t(q)*Q->nb[1];
++            const half * mask_q=mask_h?mask_h+int64_t(q)*mask_stride_h:nullptr;
++            float * dst_q=reinterpret_cast<float *>(static_cast<char *>(dst->data)+size_t(q)*dst->nb[2]);
++            auto launch=[&](auto packed_tag) {
++                constexpr bool PACKED=decltype(packed_tag)::value;
++                k_ggml_htrc_attn_splitk<D,GQA,TYPE_K,TYPE_V,PACKED><<<dim3(n_kv,active_splits),dim3(32,4),0,st>>>(
++                    Q_q,static_cast<const char *>(K->data),static_cast<const char *>(V->data),mask_q,
++                    Q->nb[2],K->nb[1],K->nb[2],V->nb[1],V->nb[2],kv_len,n_kv,scale,logit_softcap,page_size,max_sel,
++                    chosen,count,d_part_m,d_part_l,d_part_o,active_splits,
++                    PACKED?stage_map:nullptr,PACKED?stage_k:nullptr,PACKED?stage_v:nullptr,n_pages,stage_cap,stage_kb,stage_vb);
++            };
++            if(packed) launch(std::true_type{}); else launch(std::false_type{});
++            k_ggml_htrc_merge<D><<<n_head,D,0,st>>>(d_part_m,d_part_l,d_part_o,sinks_f,dst_q,n_head,active_splits);
++        };
+         for (int q = 0; q < n_q; ++q) {
++            int32_t * chosen=stage?stage_lists+size_t(q)*n_kv*max_sel:d_sel_pages;
++            int32_t * counts=stage?stage_n+size_t(q)*n_kv:d_n_sel;
+             const char * Q_q    = static_cast<const char *>(Q->data) + static_cast<size_t>(q) * Q->nb[1];
+             const half * mask_q = mask_h ? (mask_h + static_cast<int64_t>(q) * mask_stride_h) : nullptr;
+             float * dst_q       = reinterpret_cast<float *>(static_cast<char *>(dst->data) + static_cast<size_t>(q) * dst->nb[2]);
+ 
+@@ -1686,9 +1815,9 @@
+                 k_ggml_htrc_topk_leaves_sparse<GQA><<<n_kv, 256, 0, st>>>(
+                     n_kv, n_pages, cand_cap, max_sel,
+                     sink_pages, mid_pages, recent_pages, halo_margin,
+                     d_last_valid_page, d_n_sel_macros,
+-                    d_cand_pages, d_cand_scores, d_sel_pages, d_n_sel);
++                    d_cand_pages, d_cand_scores, chosen, counts);
+             } else {
+                 k_ggml_htrc_score_pages_1lvl<D, GQA><<<dim3(n_kv, 32), 256, 0, st>>>(
+                     Q_q, Q->nb[2],
+                     scale, lambda_r, n_kv, n_pages,
+@@ -1697,31 +1826,90 @@
+ 
+                 k_ggml_htrc_topk_pages_1lvl<GQA><<<n_kv, 256, 0, st>>>(
+                     n_kv, n_pages, max_sel,
+                     sink_pages, mid_pages, recent_pages, halo_margin,
+-                    d_last_valid_page, lc.d_pvalid, d_scores, d_sel_pages, d_n_sel);
+-            }
+-
+-            k_ggml_htrc_attn_splitk<D, GQA, TYPE_K, TYPE_V><<<dim3(n_kv, active_splits), dim3(32, 4), 0, st>>>(
+-                Q_q,
+-                static_cast<const char *>(K->data),
+-                static_cast<const char *>(V->data),
+-                mask_q,
+-                Q->nb[2], K->nb[1], K->nb[2], V->nb[1], V->nb[2],
+-                kv_len, n_kv, scale, logit_softcap, page_size, max_sel,
+-                d_sel_pages, d_n_sel, d_part_m, d_part_l, d_part_o, active_splits);
+-
+-            k_ggml_htrc_merge<D><<<n_head, D, 0, st>>>(
+-                d_part_m, d_part_l, d_part_o, sinks_f,
+-                dst_q, n_head, active_splits);
+-        }
+-
++                    d_last_valid_page, lc.d_pvalid, d_scores, chosen, counts);
++            }
++
++            if(!stage) attend(q,chosen,counts,false);
++        }
++        if(stage) {
++            CUDA_CHECK(cudaMemsetAsync(stage_map,0xff,size_t(n_kv)*n_pages*sizeof(int32_t),st));
++            CUDA_CHECK(cudaMemsetAsync(stage_counts,0,size_t(n_kv)*sizeof(int32_t),st));
++            htrc_stage_mark<<<dim3(n_kv,n_q),256,0,st>>>(stage_lists,stage_n,n_q,n_kv,max_sel,n_pages,stage_map);
++            htrc_stage_compact<<<n_kv,256,0,st>>>(stage_map,n_pages,stage_cap,stage_slots,stage_counts);
++            htrc_stage_gather<<<dim3(stage_cap,n_kv),256,0,st>>>(
++                static_cast<const char *>(K->data),static_cast<const char *>(V->data),
++                K->nb[1],K->nb[2],V->nb[1],V->nb[2],stage_kb,stage_vb,page_size,kv_len,
++                stage_cap,stage_slots,stage_counts,stage_k,stage_v);
++            if(tier_trace && (++tier_stage_ops)%64==1) {
++                std::vector<int32_t> union_n(n_kv), all_n(size_t(n_q)*n_kv);
++                CUDA_CHECK(cudaMemcpyAsync(union_n.data(),stage_counts,n_kv*sizeof(int32_t),cudaMemcpyDeviceToHost,st));
++                CUDA_CHECK(cudaMemcpyAsync(all_n.data(),stage_n,all_n.size()*sizeof(int32_t),cudaMemcpyDeviceToHost,st));
++                CUDA_CHECK(cudaStreamSynchronize(st));
++                int u=0,c=0,a=0;
++                for(int h=0;h<n_kv;++h){u+=union_n[h];c+=std::min(union_n[h],stage_cap);}
++                for(int v:all_n)a+=v;
++                std::fprintf(stderr,"[HTRC tier stage] q=%d selected=%d union=%d staged=%d cap/head=%d raw_rows_bytes=%d\n",n_q,a,u,c,stage_cap,page_size*(stage_kb+stage_vb));
++            }
++            for(int q=0;q<n_q;++q) attend(q,stage_lists+size_t(q)*n_kv*max_sel,stage_n+size_t(q)*n_kv,true);
++        }
++        return true;
++    }
++
++    bool maintain_prefill(ggml_backend_cuda_context & ctx,const ggml_tensor * Q,const ggml_tensor * K,const ggml_tensor * mask) {
++        if(!(tier_mode&1) || !mask || mask->type!=GGML_TYPE_F16 || mask->ne[1]<Q->ne[1] ||
++           Q->ne[3]!=1 || mask->ne[2]!=1 || mask->ne[3]!=1 ||
++           (Q->ne[0]!=128 && Q->ne[0]!=256) ||
++           !ggml_cuda_is_elastic_kv(K->buffer,ctx.device)) return false;
++        if(K->type!=GGML_TYPE_Q8_0 && K->type!=GGML_TYPE_Q4_0 && K->type!=GGML_TYPE_F16) return false;
++        const int D=static_cast<int>(Q->ne[0]),n_q=static_cast<int>(Q->ne[1]),n_kv=static_cast<int>(K->ne[2]);
++        const int kv_len=static_cast<int>(K->ne[1]),n_pages=(kv_len+page_size-1)/page_size;
++        if(n_pages<=sink_pages+mid_pages+recent_pages) return false;
++        cudaStream_t st=ctx.stream();
++        cudaStreamCaptureStatus cap=cudaStreamCaptureStatusNone;
++        if(cudaStreamIsCapturing(st,&cap)!=cudaSuccess || cap!=cudaStreamCaptureStatusNone) return false;
++        std::lock_guard<std::mutex> lk(mu);
++        auto & lc=layers[K->data];uint64_t id=lc.identity,rev=lc.revision;uint32_t row=0;
++        if(!ggml_cuda_elastic_changes(K,id,rev,row)) return false;
++        if(!lc.ensure(n_pages,n_kv,D,id==lc.identity,st)) return false;
++        const bool full=lc.dirty || id!=lc.identity || row==0;
++        const int first=full?0:ggml_elastic_kv::first_changed_page(lc.last_kv_len,kv_len,row,page_size);
++        const int n_macro=(n_pages+kMacroFactor-1)/kMacroFactor;
++        const bool macros=n_pages>macro_k*kMacroFactor+sink_pages+recent_pages;
++        const half * mask_h=reinterpret_cast<const half *>(mask->data);
++        auto run=[&](auto d_tag,auto k_tag) {
++            constexpr int DD=decltype(d_tag)::value;
++            constexpr ggml_type KT=decltype(k_tag)::value;
++            if(first<n_pages) {
++                k_ggml_htrc_build_all<DD,KT><<<dim3(n_kv,n_pages-first),DD,0,st>>>(
++                    static_cast<const char *>(K->data),mask_h,kv_len,K->nb[1],K->nb[2],n_kv,page_size,n_pages,first,
++                    lc.d_kmin,lc.d_kmax,lc.d_pvalid,mask->nb[1]/sizeof(half),n_q);
++            }
++            if(macros) {
++                const int fm=full||!lc.macros_ready?0:first/kMacroFactor;
++                if(fm<n_macro) k_ggml_htrc_build_macro_all<DD><<<dim3(n_kv,n_macro-fm),DD,0,st>>>(
++                    n_kv,n_pages,n_macro,fm,lc.d_kmin,lc.d_kmax,lc.d_pvalid,lc.d_mkmin,lc.d_mkmax,lc.d_mvalid);
++            }
++        };
++        auto typ=[&](auto dt) {
++            if(K->type==GGML_TYPE_Q8_0) run(dt,std::integral_constant<ggml_type,GGML_TYPE_Q8_0>{});
++            else if(K->type==GGML_TYPE_Q4_0) run(dt,std::integral_constant<ggml_type,GGML_TYPE_Q4_0>{});
++            else run(dt,std::integral_constant<ggml_type,GGML_TYPE_F16>{});
++        };
++        if(D==256) typ(std::integral_constant<int,256>{}); else typ(std::integral_constant<int,128>{});
++        lc.identity=id;lc.revision=rev;lc.last_kv_len=kv_len;lc.dirty=false;lc.macros_ready=macros;
++        if(tier_trace) {
++            ++tier_ops;if(full)++tier_full;tier_leaves+=n_pages-first;tier_possible+=n_pages;
++            if(tier_ops%256==1) std::fprintf(stderr,"[HTRC tier prefill] kv=%d q=%d full=%d changed=%u first_leaf=%d touched=%d ops=%llu\n",kv_len,n_q,(int)full,row,first,n_pages-first,(unsigned long long)tier_ops);
++        }
+         return true;
+     }
+ 
+     bool try_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+         std::call_once(init_once, [&] { init_env(); });
+         if (!enabled) return false;
++        if(!tier_mode_file.empty()) { std::lock_guard<std::mutex> lk(mu);poll_tier_mode(); }
+ 
+         const ggml_tensor * Q     = dst->src[0];
+         const ggml_tensor * K     = dst->src[1];
+         const ggml_tensor * V     = dst->src[2];
+@@ -1729,13 +1917,14 @@
+         const ggml_tensor * sinks = dst->src[4];
+ 
+         const int n_q = static_cast<int>(Q->ne[1]);
+         if (n_q < 1 || n_q > max_q || Q->ne[3] != 1) {
++            if(n_q>max_q && maintain_prefill(ctx,Q,K,mask)) return false; // dense attention unchanged
+             std::lock_guard<std::mutex> lk(mu);
+             auto it = layers.find(K->data);
+             uint64_t identity = 0, revision = 0;
+             uint32_t first_row = 0;
+-            if (it != layers.end() && !ggml_cuda_elastic_changes(K, identity, revision, first_row)) {
++            if (it != layers.end()) {
+                 it->second.dirty = true;
+             }
+             ggml_cuda_htrc_dirty_flag().store(true, std::memory_order_release);
+             return false;
+@@ -1783,9 +1972,9 @@
+         LayerBoxCache & lc = layers[K->data];
+         auto identity = lc.identity;
+         auto revision = lc.revision;
+         uint32_t first_row = 0;
+-        const bool journaled = ggml_cuda_elastic_changes(K, identity, revision, first_row);
++        const bool journaled = (tier_mode&1) && ggml_cuda_elastic_changes(K, identity, revision, first_row);
+         if (!capturing) {
+             if (!lc.ensure(n_pages, static_cast<int>(K->ne[2]), D,
+                            journaled && identity == lc.identity, st)) return false;
+             if (!ensure_scratch(n_pages, static_cast<int>(Q->ne[2]), static_cast<int>(K->ne[2]), D, max_sel, macro_k)) return false;
+@@ -1825,19 +2014,40 @@
+                 sink_pages * page_size, mid_pages * page_size, recent_pages * page_size,
+                 max_sel * page_size, macro_k, splits, halo_margin, lambda_r, max_q);
+         }
+ 
++        uint64_t gpu_bytes=0,host_bytes=0,gran=0;
++        const bool backing=((tier_mode&2)||tier_trace) && ggml_cuda_elastic_backing_stats(K,gpu_bytes,host_bytes,gran);
++        const int kb=static_cast<int>(ggml_row_size(K->type,D));
++        const int vb=static_cast<int>(ggml_row_size(V->type,D));
++        const bool stage=(tier_mode&2) && !capturing && n_q>1 && backing && host_bytes>0 &&
++            K->buffer==V->buffer && kb%4==0 && vb%4==0 &&
++            reinterpret_cast<uintptr_t>(K->data)%4==0 && reinterpret_cast<uintptr_t>(V->data)%4==0 &&
++            K->nb[1]%4==0 && K->nb[2]%4==0 && V->nb[1]%4==0 && V->nb[2]%4==0 &&
++            ensure_stage(n_pages,static_cast<int>(K->ne[2]),max_q,max_sel,kb,vb);
++        if(tier_trace) {
++        ++tier_ops;
++        if(need_full_build) ++tier_full;
++        const int touched=need_full_build?n_pages:dispatch_journaled?std::max(0,n_pages-first_page):2;
++        tier_leaves+=touched;tier_possible+=n_pages;
++        if(tier_ops%64==1) {
++            std::fprintf(stderr,"[HTRC tier boxes] mode=%d kv=%d q=%d journal=%d identity=%llu revision=%llu dirty_row=%u full=%llu ops=%llu touched=%llu possible=%llu gpuMiB=%.1f hostMiB=%.1f stage=%d capture=%d\n",
++                tier_mode,kv_len,n_q,(int)journaled,(unsigned long long)identity,(unsigned long long)revision,first_row,
++                (unsigned long long)tier_full,(unsigned long long)tier_ops,(unsigned long long)tier_leaves,
++                (unsigned long long)tier_possible,gpu_bytes/1048576.0,host_bytes/1048576.0,(int)stage,(int)capturing);
++        }
++        }
+         auto run_type = [&](auto d_tag, auto gqa_tag) -> bool {
+             constexpr int DD = decltype(d_tag)::value;
+             constexpr int GG = decltype(gqa_tag)::value;
+             if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
+             } else if (K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q8_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
+             } else if (K->type == GGML_TYPE_Q4_0 && V->type == GGML_TYPE_Q4_0) {
+-                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_Q4_0, GGML_TYPE_Q4_0>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
+             } else {
+-                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page);
++                return dispatch_typed<DD, GG, GGML_TYPE_F16, GGML_TYPE_F16>(st, Q, K, V, mask, sinks, dst, scale, logit_softcap, lc, n_pages, max_sel, need_full_build, dispatch_journaled, first_page, stage);
+             }
+         };
+ 
+         if (D == 256) {
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1862,8 +1862,26 @@
+     return false;
+ #endif
+ }
+ 
++// Read-only VMM backing receipt. This records the actual mapped physical
++// allocation kinds, not a guess based on total VRAM or virtual address size.
++bool ggml_cuda_elastic_backing_stats(const ggml_tensor * k, uint64_t & gpu, uint64_t & host, uint64_t & gran) {
++#if defined(GGML_USE_VMM) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (!k->buffer || !ggml_backend_buffer_is_cuda(k->buffer)) return false;
++    auto * ctx=static_cast<ggml_backend_cuda_buffer_context *>(k->buffer->context);
++    if(!ctx->elastic) return false;
++    auto & m=*ctx->elastic;
++    gpu=host=0; gran=m.gran;
++    // Mapping/ensure is serialized before graph evaluation in the single-slot
++    // elastic runtime. No new mapping is initiated by this query.
++    for(const auto & run:m.runs) { if(run.host) host+=run.len; else gpu+=run.len; }
++    return true;
++#else
++    GGML_UNUSED(k);GGML_UNUSED(gpu);GGML_UNUSED(host);GGML_UNUSED(gran);return false;
++#endif
++}
++
+ // Communication context for multi-GPU AllReduce during tensor parallelism.
+ //
+ // Created once per meta backend instance.  Resources for the selected mode
+ // (NCCL communicators or the internal AllReduce pipeline) are initialised
