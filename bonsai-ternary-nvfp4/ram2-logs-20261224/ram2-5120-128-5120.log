@@ -1,0 +1,31 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+launch_mul_mat_q_impl: J128: using the ptq1_0 J=128 sm_90+ kernel
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+RAM2 M=5120 N=128 K=5120 synthetic arbitrary FP16 scales
+RAM_PACK input_bytes=5734400 packed_bytes=6963200 cpu_repack_ms=213.698 validate_ms=208.077 H2D_ms=1.595
+TRANSFER PTQ+FP32_H2D bytes=8355840 wall_ms=2.379 other_formats_H2D bytes=68485120 wall_ms=9.977
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.58691406 nrmse=0.095918362 cos=0.995400552 bitdiff=652854
+ERR activation_residual max=0.092773438 nrmse=0.0087634531 cos=0.999961602 bitdiff=628531
+ERR output_single_vs_original_BF16 max=48.963786 nrmse=0.096167966 cos=0.995381553 bitdiff=655360
+ERR output_residual_vs_original_BF16 max=4.7019806 nrmse=0.0091216887 cos=0.999958910 bitdiff=655359
+ERR hardware_single_vs_cpu_sample max=3.0517578e-05 nrmse=1.0360467e-07 cos=1.000000000 bitdiff=8
+ERR hardware_residual_vs_cpu_sample max=1.5258789e-05 nrmse=6.4279714e-08 cos=1.000000000 bitdiff=11
+TIME single_quant_only reps=30 gpu_ms=0.010675 wall_ms=0.012673
+TIME residual_quant_only reps=30 gpu_ms=0.014229 wall_ms=0.016130
+TIME ggml_production_PTQ1_0 reps=30 wall_ms=0.055507 (graph, activation preparation included)
+ERR ggml_vs_original_bf16 max=2.9784393 nrmse=0.0056540065 cos=0.999984506 bitdiff=655353
+ERR mmq_single_vs_direct_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_single_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_residual_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME ram2_single_only_split1 reps=30 gpu_ms=0.080637 wall_ms=0.083037
+TIME ram2_residual_only_split1 reps=30 gpu_ms=0.157497 wall_ms=0.159563
+TIME ram2_single_with_quant_split1 reps=30 gpu_ms=0.089695 wall_ms=0.091777
+TIME ram2_residual_with_quant_split1 reps=30 gpu_ms=0.208167 wall_ms=0.210307
+TIME mmq_single_only_split1 reps=30 gpu_ms=0.151017 wall_ms=0.153353
+TIME mmq_residual_only_split1 reps=30 gpu_ms=0.226151 wall_ms=0.228227
+TIME mmq_single_with_quant_split1 reps=30 gpu_ms=0.160266 wall_ms=0.162403
+TIME mmq_residual_with_quant_split1 reps=30 gpu_ms=0.239054 wall_ms=0.241143
+RAM2 PASS

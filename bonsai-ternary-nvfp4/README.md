@@ -88,3 +88,7 @@ architectural causality are recorded in [PRODUCTION_DISPATCH_REPORT_20261224.md]
 
 ### MMQ-like FP4 residual follow-up
 See [MMQLIKE_PTQ_REPORT_20261224.md](MMQLIKE_PTQ_REPORT_20261224.md). Real SM120a I128/K256/J8,32,64 SWAR/shared experiment, fixed split-K, full correctness and N8–512 timing. Negative adoption decision: still slower than actual production PTQ1_0 and higher synthetic matrix-output error. Experimental only.
+
+
+### Transient RAM2 MMA-native ternary layout
+[RAM2_MMA_REPORT_20261224.md](RAM2_MMA_REPORT_20261224.md): exact 2-bit+FP16 repack in host RAM only, lane-native coalesced compact GPU layout, no global expanded W. Actual GPU parity and 1.15–1.57x residual latency improvement over prior MMQ-like FP4, but still slower and less precise vs production. No GGUF changes.

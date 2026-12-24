@@ -1,0 +1,42 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 16275 MiB):
+  Device 0: NVIDIA GeForce RTX 5070 Ti, compute capability 12.0, VMM: yes, VRAM: 16275 MiB
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+RAM2 M=5120 N=64 K=5120 synthetic arbitrary FP16 scales
+RAM_PACK input_bytes=5734400 packed_bytes=6963200 cpu_repack_ms=211.970 validate_ms=212.559 H2D_ms=1.811
+TRANSFER PTQ+FP32_H2D bytes=7045120 wall_ms=2.046 other_formats_H2D bytes=67829760 wall_ms=9.686
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.58691406 nrmse=0.095875687 cos=0.995405394 bitdiff=326387
+ERR activation_residual max=0.088867188 nrmse=0.0087655546 cos=0.999961585 bitdiff=314189
+ERR output_single_vs_original_BF16 max=48.963786 nrmse=0.095960751 cos=0.995404452 bitdiff=327680
+ERR output_residual_vs_original_BF16 max=4.7019806 nrmse=0.0091136496 cos=0.999959018 bitdiff=327680
+ERR hardware_single_vs_cpu_sample max=3.0517578e-05 nrmse=1.129474e-07 cos=1.000000000 bitdiff=12
+ERR hardware_residual_vs_cpu_sample max=2.2888184e-05 nrmse=8.8508432e-08 cos=1.000000000 bitdiff=10
+TIME single_quant_only reps=30 gpu_ms=0.006329 wall_ms=0.008380
+TIME residual_quant_only reps=30 gpu_ms=0.010156 wall_ms=0.012103
+TIME ggml_production_PTQ1_0 reps=30 wall_ms=0.057397 (graph, activation preparation included)
+ERR ggml_vs_original_bf16 max=2.9784393 nrmse=0.0056423556 cos=0.999984555 bitdiff=327678
+ERR mmq_single_vs_direct_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_single_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_residual_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME ram2_single_only_split1 reps=30 gpu_ms=0.078625 wall_ms=0.080873
+TIME ram2_residual_only_split1 reps=30 gpu_ms=0.181184 wall_ms=0.183450
+TIME ram2_single_with_quant_split1 reps=30 gpu_ms=0.072789 wall_ms=0.074940
+TIME ram2_residual_with_quant_split1 reps=30 gpu_ms=0.150826 wall_ms=0.152973
+TIME mmq_single_only_split1 reps=30 gpu_ms=0.154547 wall_ms=0.156803
+TIME mmq_residual_only_split1 reps=30 gpu_ms=0.191122 wall_ms=0.193443
+TIME mmq_single_with_quant_split1 reps=30 gpu_ms=0.127652 wall_ms=0.129773
+TIME mmq_residual_with_quant_split1 reps=30 gpu_ms=0.246738 wall_ms=0.249377
+ERR mmq_single_vs_direct_split2 max=0.00012207031 nrmse=8.1908533e-08 cos=1.000000000 bitdiff=165665
+ERR mmq_residual_vs_fused_split2 max=0.00012207031 nrmse=1.0018409e-07 cos=1.000000000 bitdiff=204387
+ERR ram2_single_vs_mmq_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_residual_vs_mmq_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME ram2_single_only_split2 reps=30 gpu_ms=0.046436 wall_ms=0.048683
+TIME ram2_residual_only_split2 reps=30 gpu_ms=0.103587 wall_ms=0.105793
+TIME ram2_single_with_quant_split2 reps=30 gpu_ms=0.068606 wall_ms=0.070643
+TIME ram2_residual_with_quant_split2 reps=30 gpu_ms=0.094671 wall_ms=0.096753
+TIME mmq_single_only_split2 reps=30 gpu_ms=0.082704 wall_ms=0.084807
+TIME mmq_residual_only_split2 reps=30 gpu_ms=0.120981 wall_ms=0.123040
+TIME mmq_single_with_quant_split2 reps=30 gpu_ms=0.106541 wall_ms=0.108627
+TIME mmq_residual_with_quant_split2 reps=30 gpu_ms=0.146299 wall_ms=0.148443
+RAM2 PASS

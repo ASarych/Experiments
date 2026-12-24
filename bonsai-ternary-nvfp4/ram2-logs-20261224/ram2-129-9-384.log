@@ -1,0 +1,26 @@
+DEVICE NVIDIA GeForce RTX 5070 Ti CC=12.0
+RAM2 M=129 N=9 K=384 synthetic arbitrary FP16 scales
+RAM_PACK input_bytes=10836 packed_bytes=14688 cpu_repack_ms=0.421 validate_ms=0.405 H2D_ms=0.689
+TRANSFER PTQ+FP32_H2D bytes=24660 wall_ms=1.280 other_formats_H2D bytes=133848 wall_ms=0.255
+PASS both GPU packed slices/scales exactly match independent CPU reference
+ERR activation_single max=0.45703125 nrmse=0.094831504 cos=0.995504204 bitdiff=3426
+ERR activation_residual max=0.053710938 nrmse=0.0086016984 cos=0.999963006 bitdiff=3310
+ERR output_single_vs_original_BF16 max=13.216377 nrmse=0.096216062 cos=0.995360530 bitdiff=1161
+ERR output_residual_vs_original_BF16 max=1.3522797 nrmse=0.0088146133 cos=0.999962679 bitdiff=1161
+ERR hardware_single_vs_cpu_sample max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR hardware_residual_vs_cpu_sample max=0 nrmse=0 cos=1.000000000 bitdiff=0
+TIME single_quant_only reps=30 gpu_ms=0.003641 wall_ms=0.005620
+TIME residual_quant_only reps=30 gpu_ms=0.006208 wall_ms=0.008017
+ERR mmq_single_vs_direct_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_single_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_residual_vs_mmq_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_single_CPU_split1 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_CPU_split1 max=7.6293945e-06 nrmse=1.5594544e-08 cos=1.000000000 bitdiff=80
+ERR mmq_single_vs_direct_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_vs_fused_split2 max=7.6293945e-06 nrmse=2.3985993e-08 cos=1.000000000 bitdiff=118
+ERR ram2_single_vs_mmq_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR ram2_residual_vs_mmq_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_single_CPU_split2 max=0 nrmse=0 cos=1.000000000 bitdiff=0
+ERR mmq_residual_CPU_split2 max=7.6293945e-06 nrmse=2.6237101e-08 cos=1.000000000 bitdiff=94
+RAM2 PASS
